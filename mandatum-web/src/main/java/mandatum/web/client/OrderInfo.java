@@ -21,12 +21,14 @@ public record OrderInfo(long orderId, String symbol, String side, long price, lo
                 value = value.add(BigDecimal.valueOf(fill.get("price").asLong()).multiply(BigDecimal.valueOf(fill.get("qty").asLong())));
             }
         }
+        var lines = new EventLines(Integer.MAX_VALUE);
+        changes.reversed().forEach(lines::add);
         long filled = o.get("filled").asLong();
         var limit = o.get("order").get("limit");
         return new OrderInfo(o.get("orderId").asLong(), o.get("symbol").asString(), o.get("order").get("side").asString(),
             limit.get("price").asLong(), limit.get("qty").asLong(), o.get("status").asString(), filled, o.get("remaining").asLong(),
             filled == 0 ? null : value.divide(BigDecimal.valueOf(filled), 2, RoundingMode.HALF_UP),
-            TraderEventLine.of(changes.reversed()));
+            lines.lines());
     }
 
     // Reduced while open; canceled once closed

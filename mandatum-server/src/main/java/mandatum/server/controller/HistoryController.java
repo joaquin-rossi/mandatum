@@ -30,7 +30,7 @@ import lombok.RequiredArgsConstructor;
 public class HistoryController {
     public record OrderResponse(long orderId, String symbol, Order order, OrderDetails.Status status,
                                 long filled, long remaining, List<ChangeResponse> changes) {}
-    public record ChangeResponse(Instant time, JsonNode event) {}
+    public record ChangeResponse(long id, Instant time, JsonNode event) {}
 
     private static final int MAX_LIMIT = 500;
 
@@ -68,9 +68,11 @@ public class HistoryController {
         return history.candles(symbol, Duration.ofMinutes(minutes), from);
     }
 
+    // before: the id of an event, to get those older than it
     @GetMapping("/activity")
-    public List<ChangeResponse> activity(@RequestParam(defaultValue = "50") int limit, Principal principal) {
-        return responses(history.events(principal.getName(), Math.clamp(limit, 1, MAX_LIMIT)));
+    public List<ChangeResponse> activity(@RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "" + Long.MAX_VALUE) long before,
+                                         Principal principal) {
+        return responses(history.events(principal.getName(), before, Math.clamp(limit, 1, MAX_LIMIT)));
     }
 
     private OrderResponse response(OrderDetails o) {
@@ -79,7 +81,7 @@ public class HistoryController {
 
     private List<ChangeResponse> responses(List<OrderDetails.Change> changes) {
         return changes.stream()
-            .map(c -> new ChangeResponse(c.time(), json.toJson(c.event())))
+            .map(c -> new ChangeResponse(c.id(), c.time(), json.toJson(c.event())))
             .toList();
     }
 }

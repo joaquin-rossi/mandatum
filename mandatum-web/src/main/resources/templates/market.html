@@ -20,6 +20,10 @@
     </section>
 
     <section class="panel" data-live="market" data-topics="market" data-timed>
+        <div th:if="${pager.needed}" class="panel-head list-head">
+            <h2>Symbols</h2>
+            <nav th:replace="~{fragments/layout :: pager(${pager}, 'symbols')}"></nav>
+        </div>
         <table class="data market">
             <thead>
             <tr>

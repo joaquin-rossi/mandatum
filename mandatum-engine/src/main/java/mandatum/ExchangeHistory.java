@@ -22,5 +22,10 @@ public interface ExchangeHistory {
     List<Candle> candles(String symbol, Duration interval, Instant from);
 
     // The participant's own events in every symbol, newest first
-    List<OrderDetails.Change> events(String participant, int limit);
+    default List<OrderDetails.Change> events(String participant, int limit) {
+        return events(participant, Long.MAX_VALUE, limit);
+    }
+
+    // Those with an id before the given one, to go on from the last of another call
+    List<OrderDetails.Change> events(String participant, long before, int limit);
 }

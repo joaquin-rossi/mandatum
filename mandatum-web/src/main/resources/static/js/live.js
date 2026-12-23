@@ -24,11 +24,13 @@
     sessionStorage.removeItem('scroll');
     if (path === location.pathname) scrollTo(0, scroll);
 
+    addEventListener('popstate', update);
     // Links to the same page with other parameters, without leaving it
     addEventListener('click', e => {
         if (!e.target.matches('a[data-swap]') || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
-        history.replaceState(null, '', e.target.href);
+        // A page of a list is somewhere to go back from, unlike a way to see a chart
+        history[e.target.dataset.swap === 'page' ? 'pushState' : 'replaceState'](null, '', e.target.href);
         update();
     });
     addEventListener('pagehide', () => source.close());

@@ -43,6 +43,14 @@
     <div th:if="${message}" class="toast toast-ok" th:text="${message}"></div>
     <div th:if="${error}" class="toast toast-error" th:text="${error}"></div>
 </div>
+<!-- In the header of a list, so it stays in its place whatever the length of the page -->
+<nav th:fragment="pager(pager, list)" th:if="${pager.needed}" class="pager" th:aria-label="'Pages of ' + ${list}">
+    <span class="muted" th:text="'Page ' + ${@fmt.number(pager.page)} + (${pager.pages} ? ' of ' + ${@fmt.number(pager.pages)} : '')">Page 2 of 5</span>
+    <a th:if="${pager.previous}" class="button" data-swap="page" th:href="@{${pager.previous}}">Previous</a>
+    <span th:unless="${pager.previous}" class="button disabled">Previous</span>
+    <a th:if="${pager.next}" class="button" data-swap="page" th:href="@{${pager.next}}">Next</a>
+    <span th:unless="${pager.next}" class="button disabled">Next</span>
+</nav>
 <form th:fragment="order-form(symbols)" class="order-form" th:action="@{/trading/orders}" method="post">
     <label>Symbol
         <select name="symbol" required>

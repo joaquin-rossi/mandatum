@@ -30,8 +30,8 @@ public class MandatumClient {
 
     public record SubmitResponse(long orderId, List<Long> selfTrades) {}
 
-    // more: whether there may be older events
-    public record Activity(List<TraderEventLine> lines, boolean more) {}
+    // next: where the following page starts, null if there is none
+    public record Activity(List<TraderEventLine> lines, Long next) {}
 
     public static class UnauthorizedException extends RuntimeException {}
 
@@ -47,6 +47,7 @@ public class MandatumClient {
         }
     }
 
+    private static final int ACTIVITY_READ = 100, MAX_ACTIVITY_READS = 20;
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
     private final WebProperties properties;
@@ -124,11 +125,19 @@ public class MandatumClient {
             .orElse(List.of());
     }
 
-    // Of the last events, as many as the limit
-    public Activity activity(String token, int limit) {
-        var changes = new ArrayList<JsonNode>();
-        mapper.readTree(get(token, "/activity?limit=" + limit).orElseThrow()).forEach(changes::add);
-        return new Activity(TraderEventLine.of(changes), changes.size() == limit);
+    // before: where the page starts, null for the newest events. Many of them may be few lines, so they are
+    // read until the page is full; not all, or the trades of a huge order would take too long.
+    public Activity activity(String token, Long before, int maxLines) {
+        var lines = new EventLines(maxLines);
+        for (int i = 0; i < MAX_ACTIVITY_READS; i++) {
+            var changes = mapper.readTree(get(token, "/activity?limit=" + ACTIVITY_READ + (before == null ? "" : "&before=" + before)).orElseThrow());
+            for (var change : changes) {
+                if (!lines.add(change)) return new Activity(lines.lines(), before);
+                before = change.get("id").asLong();
+            }
+            if (changes.size() < ACTIVITY_READ) return new Activity(lines.lines(), null);
+        }
+        return new Activity(lines.lines(), before);
     }
 
     private Optional<String> get(String token, String path) {

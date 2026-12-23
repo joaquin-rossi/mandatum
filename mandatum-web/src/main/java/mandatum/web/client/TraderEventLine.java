@@ -3,8 +3,6 @@ package mandatum.web.client;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 
 import tools.jackson.databind.JsonNode;
@@ -13,26 +11,9 @@ import mandatum.web.view.Format;
 
 // A trader event as shown on the pages, or several fills of an order; tradeId is null unless it is a single fill
 public record TraderEventLine(Instant time, String type, String label, String symbol, long orderId, Long tradeId, String text) {
-    // An order may trade in hundreds of parts: those with no other event of the order in between are one line,
-    // at the time of the last. changes: newest first
-    static List<TraderEventLine> of(List<JsonNode> changes) {
-        var lines = new ArrayList<List<JsonNode>>();
-        var fills = new HashMap<Long, List<JsonNode>>();
-        for (var change : changes) {
-            var e = change.get("event");
-            long orderId = e.path("orderId").asLong();
-            if (!e.has("fill")) {
-                fills.remove(orderId);
-                lines.add(List.of(change));
-            } else if (fills.containsKey(orderId)) {
-                fills.get(orderId).add(change);
-            } else {
-                var line = new ArrayList<>(List.of(change));
-                fills.put(orderId, line);
-                lines.add(line);
-            }
-        }
-        return lines.stream().map(l -> l.size() == 1 ? of(l.getFirst()) : ofFills(l)).toList();
+    // changes: one event, or several fills of an order, newest first
+    static TraderEventLine of(List<JsonNode> changes) {
+        return changes.size() == 1 ? of(changes.getFirst()) : ofFills(changes);
     }
 
     private static TraderEventLine ofFills(List<JsonNode> changes) {

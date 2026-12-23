@@ -1,6 +1,7 @@
 package mandatum.web.controller;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -13,6 +14,7 @@ import mandatum.web.client.ChartRange;
 import mandatum.web.client.MarketData;
 import mandatum.web.view.BookView;
 import mandatum.web.view.MarketRow;
+import mandatum.web.view.Pager;
 import mandatum.web.view.PriceChart;
 
 import lombok.RequiredArgsConstructor;
@@ -20,6 +22,8 @@ import lombok.RequiredArgsConstructor;
 @Controller
 @RequiredArgsConstructor
 public class MarketController {
+    private static final int SYMBOLS_PAGE = 50;
+
     private final MarketData market;
 
     @GetMapping("/market")
@@ -28,9 +32,11 @@ public class MarketController {
     }
 
     @GetMapping("/")
-    String market(Model model) {
+    String market(@RequestParam(defaultValue = "1") int page, Model model) {
         var now = Instant.now();
-        model.addAttribute("rows", market.books().stream()
+        var books = Pager.of(List.copyOf(market.books()), page, SYMBOLS_PAGE, p -> "/?page=" + p);
+        model.addAttribute("pager", books.pager());
+        model.addAttribute("rows", books.items().stream()
             .map(b -> MarketRow.of(b.summary(), b.candles(ChartRange.DAY, ChartRange.DAY.from(now)), now))
             .toList());
         model.addAttribute("unavailable", market.unavailable());

@@ -19,7 +19,9 @@ public record OrderDetails(
         REJECTED
     }
 
+    // The ids increase, in every order and symbol
     public record Change(
+        long id,
         Instant time,
         TraderEvent event
     ) {

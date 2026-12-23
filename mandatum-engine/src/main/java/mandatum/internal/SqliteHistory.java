@@ -36,9 +36,9 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     // Each side stops at the limit by itself, instead of sorting everything the participant ever did.
     // Rested has no trader event.
     private static final String EVENTS = """
-        SELECT * FROM (SELECT * FROM event WHERE participant = ? AND type <> 'Rested' ORDER BY id DESC LIMIT ?)
+        SELECT * FROM (SELECT * FROM event WHERE participant = ? AND id < ? AND type <> 'Rested' ORDER BY id DESC LIMIT ?)
         UNION
-        SELECT * FROM (SELECT * FROM event WHERE book_participant = ? ORDER BY id DESC LIMIT ?)
+        SELECT * FROM (SELECT * FROM event WHERE book_participant = ? AND id < ? ORDER BY id DESC LIMIT ?)
         ORDER BY id DESC LIMIT ?""";
 
     // Used only here, by one thread at a time
@@ -49,11 +49,12 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
         return query(ORDER, rows -> {
             OrderHistory history = null;
             while (rows.next()) {
+                long id = rows.getLong("id");
                 var time = EventTable.time(rows);
                 for (var event : traderEvents(rows, participant)) {
                     if (event.orderId() != orderId) continue;
                     if (history == null) history = OrderHistory.startedBy(participant, event).orElse(null);
-                    if (history != null && history.includes(participant, event)) history.add(time, event);
+                    if (history != null && history.includes(participant, event)) history.add(new OrderDetails.Change(id, time, event));
                 }
             }
             return Optional.ofNullable(history).map(OrderHistory::details);
@@ -89,17 +90,18 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     }
 
     @Override
-    public List<OrderDetails.Change> events(String participant, int limit) {
+    public List<OrderDetails.Change> events(String participant, long before, int limit) {
         return query(EVENTS, rows -> {
             var changes = new ArrayList<OrderDetails.Change>();
             while (rows.next()) {
+                long id = rows.getLong("id");
                 var time = EventTable.time(rows);
                 for (var event : traderEvents(rows, participant).reversed()) {
-                    if (changes.size() < limit) changes.add(new OrderDetails.Change(time, event));
+                    if (changes.size() < limit) changes.add(new OrderDetails.Change(id, time, event));
                 }
             }
             return changes;
-        }, participant, limit, participant, limit, limit);
+        }, participant, before, limit, participant, before, limit, limit);
     }
 
     private static List<TradeDetails> trades(ResultSet rows, String participant) throws SQLException {

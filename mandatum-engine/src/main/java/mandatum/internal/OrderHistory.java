@@ -1,6 +1,5 @@
 package mandatum.internal;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -44,9 +43,9 @@ final class OrderHistory {
         return belongsTo(participant) && orderId == event.orderId() && symbol.equals(event.symbol());
     }
 
-    synchronized void add(Instant time, TraderEvent event) {
-        changes.add(new OrderDetails.Change(time, event));
-        switch (event) {
+    synchronized void add(OrderDetails.Change change) {
+        changes.add(change);
+        switch (change.event()) {
             case TraderEvent.Submitted e -> remaining = e.order().limit().qty();
             case TraderEvent.Filled e -> {
                 filled += e.fill().qty();

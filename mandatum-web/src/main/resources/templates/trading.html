@@ -31,7 +31,10 @@
     </div>
     <div class="columns tabbed">
         <section class="panel orders-panel" data-live="orders" data-topics="trader">
-            <h2>Open orders <span class="count" th:text="${@fmt.number(openCount)}">3</span></h2>
+            <div class="panel-head list-head">
+                <h2>Open orders <span class="count" th:text="${@fmt.number(openCount)}">3</span></h2>
+                <nav th:replace="~{fragments/layout :: pager(${ordersPager}, 'open orders')}"></nav>
+            </div>
             <table class="data orders">
                 <colgroup>
                     <col style="width: 84px"><col><col style="width: 48px"><col style="width: 104px"><col style="width: 88px"><col style="width: 80px">
@@ -55,6 +58,7 @@
                     <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}" th:title="${@fmt.number(o.remaining)}"></td>
                     <td class="actions">
                         <form th:action="@{/trading/orders/{id}/cancel(id=${o.orderId})}" method="post">
+                            <input type="hidden" name="back" th:value="${ordersUrl}">
                             <button type="submit" class="danger" th:aria-label="'Cancel order ' + ${o.orderId}">Cancel</button>
                         </form>
                     </td>
@@ -62,11 +66,13 @@
                 <tr th:if="${#lists.isEmpty(openOrders)}"><td colspan="6" class="empty">No open orders</td></tr>
                 </tbody>
             </table>
-            <a th:if="${moreOrders}" class="more" data-swap th:href="@{/trading(ordersLimit=${moreOrders},activityLimit=${activityLimit})}">Show more</a>
         </section>
 
         <section class="panel activity-panel" data-live="activity" data-topics="trader">
-            <h2>Activity</h2>
+            <div class="panel-head list-head">
+                <h2>Activity</h2>
+                <nav th:replace="~{fragments/layout :: pager(${activityPager}, 'activity')}"></nav>
+            </div>
             <table class="data activity">
                 <colgroup><col class="date"><col class="event"><col></colgroup>
                 <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
@@ -81,7 +87,6 @@
                 <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>
                 </tbody>
             </table>
-            <a th:if="${moreActivity}" class="more" data-swap th:href="@{/trading(activityLimit=${moreActivity},ordersLimit=${ordersLimit})}">Show more</a>
         </section>
     </div>
 </main>

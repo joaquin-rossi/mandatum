@@ -41,12 +41,15 @@
     </section>
 
     <section class="panel" data-live="history" data-topics="trader">
-        <h2>History</h2>
+        <div class="panel-head list-head">
+            <h2>History</h2>
+            <nav th:replace="~{fragments/layout :: pager(${history.pager}, 'history')}"></nav>
+        </div>
         <table class="data activity">
             <colgroup><col class="date"><col class="event"><col></colgroup>
             <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
             <tbody>
-            <tr th:each="e : ${details.events}">
+            <tr th:each="e : ${history.items}">
                 <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
                 <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
                 <td><span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a

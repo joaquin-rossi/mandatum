@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import mandatum.Candle;
 import mandatum.ExchangeHistory;
@@ -23,6 +24,7 @@ class MemoryHistory implements ExchangeHistory {
     // Oldest first; guarded by the list itself
     private final Map<String, List<Long>> tradesBySymbol = new ConcurrentHashMap<>();
     private final Map<String, List<OrderDetails.Change>> eventsByParticipant = new ConcurrentHashMap<>();
+    private final AtomicLong nextId = new AtomicLong();
 
     void add(Instant time, BookEvent event) {
         if (event instanceof BookEvent.Matched m) {
@@ -33,12 +35,13 @@ class MemoryHistory implements ExchangeHistory {
     }
 
     private void add(Instant time, String participant, TraderEvent event) {
+        var change = new OrderDetails.Change(nextId.getAndIncrement(), time, event);
         OrderHistory.startedBy(participant, event).ifPresent(h -> orders.put(event.orderId(), h));
         var history = orders.get(event.orderId());
         if (history != null && history.includes(participant, event)) {
-            history.add(time, event);
+            history.add(change);
         }
-        append(eventsByParticipant, participant, new OrderDetails.Change(time, event));
+        append(eventsByParticipant, participant, change);
     }
 
     private static <T> void append(Map<String, List<T>> lists, String key, T item) {
@@ -99,7 +102,10 @@ class MemoryHistory implements ExchangeHistory {
     }
 
     @Override
-    public List<OrderDetails.Change> events(String participant, int limit) {
-        return last(eventsByParticipant, participant, limit);
+    public List<OrderDetails.Change> events(String participant, long before, int limit) {
+        return last(eventsByParticipant, participant, Integer.MAX_VALUE).stream()
+            .filter(c -> c.id() < before)
+            .limit(limit)
+            .toList();
     }
 }

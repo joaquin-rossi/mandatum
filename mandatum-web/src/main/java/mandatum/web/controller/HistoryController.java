@@ -6,22 +6,28 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
+import mandatum.web.view.Pager;
 
 import lombok.RequiredArgsConstructor;
 
 @Controller
 @RequiredArgsConstructor
 public class HistoryController {
+    private static final int HISTORY_PAGE = 20;
+
     private final MandatumClient server;
 
     @GetMapping("/trading/orders/{orderId}")
-    String order(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, Model model) {
+    String order(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, @RequestParam(defaultValue = "1") int page, Model model) {
         // Not "order", which is what the order form is filled with
-        model.addAttribute("details", server.order(user.getToken(), orderId).orElseThrow(HistoryController::notFound));
+        var details = server.order(user.getToken(), orderId).orElseThrow(HistoryController::notFound);
+        model.addAttribute("details", details);
+        model.addAttribute("history", Pager.of(details.events(), page, HISTORY_PAGE, p -> "/trading/orders/" + orderId + "?page=" + p));
         return "order";
     }
 

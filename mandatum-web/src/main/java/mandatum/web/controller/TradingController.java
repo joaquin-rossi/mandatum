@@ -1,8 +1,11 @@
 package mandatum.web.controller;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -19,6 +22,7 @@ import mandatum.web.client.MandatumClient;
 import mandatum.web.client.MarketData;
 import mandatum.web.client.OpenOrder;
 import mandatum.web.view.Format;
+import mandatum.web.view.Pager;
 
 import lombok.RequiredArgsConstructor;
 
@@ -36,40 +40,49 @@ public class TradingController {
     // What the order form is filled with after submitting
     public record OrderInput(String symbol, String side, Long price, Long qty) implements Serializable {}
 
-    private static final String DEFAULT_ACTIVITY = "20";
-    private static final int MAX_ACTIVITY = 500;
+    private static final int ORDERS_PAGE = 20, ACTIVITY_PAGE = 20;
 
     private final MarketData market;
     private final MandatumClient client;
 
-    // Also shown when the exchange is down, to say so
+    // Also shown when the exchange is down, to say so.
+    // activity: where each page after the first one starts, up to the current one. So a page is always the same,
+    // whatever happens afterwards, and it is known which one is before it.
     @GetMapping
     String trading(@AuthenticationPrincipal WebUser user, @RequestParam(required = false) String symbol,
-                   @RequestParam(defaultValue = DEFAULT_ACTIVITY) int activityLimit,
-                   @RequestParam(defaultValue = "100") long ordersLimit, Model model) {
-        int limit = Math.clamp(activityLimit, 1, MAX_ACTIVITY);
+                   @RequestParam(defaultValue = "1") int orders, @RequestParam(defaultValue = "") List<Long> activity, Model model) {
         List<OpenOrder> openOrders = List.of();
-        var activity = new MandatumClient.Activity(List.of(), false);
+        var events = new MandatumClient.Activity(List.of(), null);
         String unavailable = null;
         try {
             openOrders = client.openOrders(user.getToken()).stream().sorted(Comparator.comparingLong(OpenOrder::orderId).reversed()).toList();
-            activity = client.activity(user.getToken(), Math.min(limit * 5, MAX_ACTIVITY));
+            events = client.activity(user.getToken(), activity.isEmpty() ? null : activity.getLast(), ACTIVITY_PAGE);
         } catch (MandatumClient.RequestFailedException e) {
             unavailable = e.getMessage();
         }
+        var page = Pager.of(openOrders, orders, ORDERS_PAGE, p -> url(p, activity));
+        int shown = page.pager().page();
         model.addAttribute("openCount", (long) openOrders.size());
-        model.addAttribute("openOrders", openOrders.stream().limit(Math.max(ordersLimit, 1)).toList());
-        model.addAttribute("ordersLimit", ordersLimit);
-        model.addAttribute("moreOrders", openOrders.size() > ordersLimit ? Math.max(ordersLimit, 1) * 5L : null);
-        model.addAttribute("activityLimit", limit);
-        // Several events may be one line, so more are asked for than lines shown
-        model.addAttribute("activity", activity.lines().stream().limit(limit).toList());
-        model.addAttribute("moreActivity", (activity.more() || activity.lines().size() > limit) && limit < MAX_ACTIVITY ? Math.min(limit * 5, MAX_ACTIVITY) : null);
-        model.addAttribute("unavailable", unavailable);
-        model.addAttribute("activityFirst", limit > Integer.parseInt(DEFAULT_ACTIVITY));
+        model.addAttribute("openOrders", page.items());
+        model.addAttribute("ordersPager", page.pager());
+        // Where a cancel goes back to
+        model.addAttribute("ordersUrl", url(shown, List.of()));
+        model.addAttribute("activity", events.lines());
+        model.addAttribute("activityPager", new Pager(activity.size() + 1, null,
+            activity.isEmpty() ? null : url(shown, activity.subList(0, activity.size() - 1)),
+            events.next() == null ? null : url(shown, Stream.concat(activity.stream(), Stream.of(events.next())).toList())));
+        model.addAttribute("activityFirst", !activity.isEmpty());
         model.addAttribute("summaries", market.summaries());
         if (symbol != null && !model.containsAttribute("order")) model.addAttribute("order", new OrderInput(symbol, null, null, null));
+        model.addAttribute("unavailable", unavailable);
         return "trading";
+    }
+
+    private static String url(int orders, List<Long> activity) {
+        var params = new ArrayList<String>();
+        if (orders > 1) params.add("orders=" + orders);
+        if (!activity.isEmpty()) params.add("activity=" + activity.stream().map(String::valueOf).collect(Collectors.joining(",")));
+        return "/trading" + (params.isEmpty() ? "" : "?" + String.join("&", params));
     }
 
     @PostMapping("/orders")
@@ -115,6 +128,6 @@ public class TradingController {
 
     // Only local paths, to avoid open redirects
     private static String safe(String back) {
-        return back.matches("/[A-Za-z0-9/_.-]*") && !back.startsWith("//") ? back : "/trading";
+        return back.matches("/[A-Za-z0-9/_.?=-]*") && !back.startsWith("//") ? back : "/trading";
     }
 }

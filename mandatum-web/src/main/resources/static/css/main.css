@@ -37,11 +37,11 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 .topbar-inner { max-width: 1100px; margin: 0 auto; padding: 0 20px; height: 48px; display: flex; align-items: center; gap: 24px; }
 .brand { font-weight: 600; color: var(--text); }
 .brand:hover { text-decoration: none; }
-nav { display: flex; gap: 4px; flex: 1; }
-nav a { color: var(--muted); padding: 6px 10px; border-radius: var(--radius); }
-nav a:hover { background: var(--bg); text-decoration: none; color: var(--text); }
+.topbar nav { display: flex; gap: 4px; flex: 1; }
+.topbar nav a { color: var(--muted); padding: 6px 10px; border-radius: var(--radius); }
+.topbar nav a:hover { background: var(--bg); text-decoration: none; color: var(--text); }
 /* Marked without changing its weight, which would change its width */
-nav a.active { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.topbar nav a.active { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }
 .account { display: flex; align-items: center; gap: 12px; }
 .account form { margin: 0; }
 
@@ -52,6 +52,13 @@ nav a.active { color: var(--text); text-decoration: underline; text-decoration-c
 .last strong { font-size: 16px; }
 .panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 12px; font-size: 13px; }
 .panel-head h2 { margin: 0; }
+/* As high with a pager as without it */
+.list-head { align-items: center; min-height: 28px; }
+.pager { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.pager span:first-child { margin-right: 6px; }
+.pager .button { height: 28px; padding: 0 10px; font-size: 13px; }
+.disabled { opacity: .5; cursor: default; }
+.disabled:hover { background: var(--surface); }
 .count { font-weight: 400; font-variant-numeric: tabular-nums; }
 .crumb { color: var(--muted); font-weight: 400; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
@@ -65,6 +72,9 @@ nav a.active { color: var(--text); text-decoration: underline; text-decoration-c
     .tabs label { display: block; padding: 6px 0; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; }
     .tabs label:has(:checked) { color: var(--text); border-color: var(--accent); }
     .tabbed h2 { display: none; }
+    .tabbed .list-head:not(:has(.pager)) { display: none; }
+    .tabbed .pager { flex: 1; }
+    .tabbed .pager span:first-child { margin-right: auto; }
     body:has(#tab-orders:checked) .activity-panel, body:has(#tab-activity:checked) .orders-panel { display: none; }
 }
 
@@ -169,7 +179,6 @@ td button { height: 28px; padding: 0 10px; }
 .facts dt { font-size: 12px; color: var(--muted); }
 .facts dd { margin: 2px 0 0; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .own-order { margin-right: 8px; }
-.more { display: inline-block; margin-top: 12px; }
 .error-detail { margin: 0 0 16px; }
 .order-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid #eef0f2; }
 .order-head strong { display: block; font-size: 15px; font-weight: 600; }
@@ -298,6 +307,7 @@ p.empty { margin: 0; }
     /* Smaller, and iOS zooms in when typing */
     input, select { font-size: 16px; }
     td button { height: 36px; }
+    .pager .button { height: 36px; }
     .quote { gap: 12px; }
     .toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
     .wide { display: none; }
