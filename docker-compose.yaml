@@ -1,3 +1,4 @@
+# docker compose up --watch rebuilds a service when its code changes
 services:
   postgres:
     image: postgres:19-alpine
@@ -24,6 +25,14 @@ services:
       - "8080:8080"
     volumes:
       - ./data/server:/app/data/server
+    develop:
+      watch:
+        - action: rebuild
+          path: ./mandatum-server
+          ignore: [src/test/]
+        - action: rebuild
+          path: ./mandatum-engine
+          ignore: [src/test/]
     healthcheck:
       test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
       interval: 2s
@@ -37,8 +46,19 @@ services:
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mandatum
       MANDATUM_SERVER_URL: http://server:8080
+      # Read from the project each time, so a change is seen by reloading the page
+      SPRING_THYMELEAF_PREFIX: file:/app/resources/templates/
+      SPRING_THYMELEAF_CACHE: "false"
+      SPRING_WEB_RESOURCES_STATIC_LOCATIONS: file:/app/resources/static/
     ports:
       - "8081:8081"
+    volumes:
+      - ./mandatum-web/src/main/resources:/app/resources:ro
+    develop:
+      watch:
+        - action: rebuild
+          path: ./mandatum-web
+          ignore: [src/main/resources/static/, src/main/resources/templates/]
     depends_on:
       postgres:
         condition: service_healthy
