@@ -22,6 +22,13 @@ mandatum:
     - name: bob
       password: bob
       roles: [TRADER]
+    # scripts/bots.py
+    - name: bot-bid
+      password: bot-bid
+      roles: [TRADER]
+    - name: bot-ask
+      password: bot-ask
+      roles: [TRADER]
     # Technical user mandatum-web uses to follow market data
     - name: web
       password: web
