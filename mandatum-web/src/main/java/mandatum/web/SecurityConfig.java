@@ -38,7 +38,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // Ending a /live stream dispatches again
                 .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
-                .requestMatchers("/login", "/live", "/css/**", "/js/**", "/img/**", "/error").permitAll()
+                .requestMatchers("/login", "/css/**", "/js/**", "/img/**", "/error").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/trading/**").hasRole("TRADER")
                 .anyRequest().authenticated())

@@ -160,14 +160,10 @@ td button { height: 28px; padding: 0 10px; }
 
 .login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
 .login { width: 360px; padding: 20px 12px; }
-.login h1 { font-size: 24px; margin-bottom: 4px; }
+.login h1 { font-size: 24px; margin-bottom: 16px; }
 .login p { margin: 0 0 16px; }
 .login .panel { padding: 24px; }
 .login button { justify-content: center; }
-.exchange-status { font-size: 13px; }
-.exchange-status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--bid); }
-.exchange-status.ask::before { background: var(--ask); }
-.stale .exchange-status { visibility: hidden; }
 
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; }
 .facts dt { font-size: 12px; color: var(--muted); }

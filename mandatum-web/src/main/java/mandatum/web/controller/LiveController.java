@@ -73,17 +73,16 @@ public class LiveController {
 
     @GetMapping(path = "/live", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter live(@RequestParam(defaultValue = "") Set<String> topics, @AuthenticationPrincipal WebUser user) throws IOException {
-        // Without a session, only the availability: what the login shows
-        var open = user == null ? MAX_OPEN : Duration.between(Instant.now(), user.getTokenExpiresAt()).plusSeconds(1);
+        var open = Duration.between(Instant.now(), user.getTokenExpiresAt()).plusSeconds(1);
         var emitter = new SseEmitter(Math.clamp(open.toMillis(), 1000, MAX_OPEN.toMillis()));
-        var page = new Page(emitter, user == null ? null : user.getToken(), user == null ? Set.of() : topics);
+        var page = new Page(emitter, user.getToken(), topics);
         emitter.onCompletion(page::close);
         emitter.onError(e -> page.close());
         emitter.onTimeout(emitter::complete);
 
         emitter.send(SseEmitter.event().reconnectTime(1000).comment("open"));
         pages.add(page);
-        if (topics.contains("trader") && user != null && user.isTrader()) page.closeWith(traders.follow(user.getToken(), page::changed));
+        if (topics.contains("trader") && user.isTrader()) page.closeWith(traders.follow(user.getToken(), page::changed));
         return emitter;
     }
 

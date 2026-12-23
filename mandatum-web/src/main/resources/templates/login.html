@@ -4,7 +4,6 @@
 <body class="login-page">
 <main class="login">
     <h1>Mandatum</h1>
-    <p class="muted">Limit orders, matched by price and time.</p>
     <section class="panel">
         <!-- One line that says what is going on, rather than a message added to the page -->
         <p class="login-status" role="status" th:with="failed=${loginError != null or param.expired != null}" th:classappend="${failed} ? 'ask' : 'muted'"
@@ -19,8 +18,6 @@
             <button type="submit" class="primary">Sign in</button>
         </form>
     </section>
-    <p class="exchange-status" data-live="exchange" th:classappend="${unavailable} ? 'ask' : 'muted'"
-       th:text="${unavailable} ? 'Exchange unavailable: signing in will not work now' : 'Exchange online'">Exchange online</p>
 </main>
 </body>
 </html>
