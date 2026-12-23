@@ -17,8 +17,8 @@ public class Format {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
-    public static String time(Instant time) {
-        return TIME.format(time);
+    public static Instant now() {
+        return Instant.now();
     }
 
     // Today's without the date

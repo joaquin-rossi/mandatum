@@ -30,6 +30,9 @@ public class MandatumClient {
 
     public record SubmitResponse(long orderId, List<Long> selfTrades) {}
 
+    // more: whether there may be older events
+    public record Activity(List<TraderEventLine> lines, boolean more) {}
+
     public static class UnauthorizedException extends RuntimeException {}
 
     private static class NotFoundException extends RequestFailedException {
@@ -115,12 +118,11 @@ public class MandatumClient {
             .orElse(List.of());
     }
 
-    public List<TraderEventLine> activity(String token, int limit) {
-        var lines = new ArrayList<TraderEventLine>();
-        for (var change : mapper.readTree(get(token, "/activity?limit=" + limit).orElseThrow())) {
-            lines.add(TraderEventLine.of(change));
-        }
-        return lines;
+    // Of the last events, as many as the limit
+    public Activity activity(String token, int limit) {
+        var changes = new ArrayList<JsonNode>();
+        mapper.readTree(get(token, "/activity?limit=" + limit).orElseThrow()).forEach(changes::add);
+        return new Activity(TraderEventLine.of(changes), changes.size() == limit);
     }
 
     private Optional<String> get(String token, String path) {

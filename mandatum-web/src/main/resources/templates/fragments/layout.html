@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title th:text="${title} + ' · Mandatum'">Mandatum</title>
-    <link rel="icon" href="data:,">
+    <link rel="icon" type="image/svg+xml" th:href="@{/img/icon.svg}">
     <link rel="stylesheet" th:href="@{/css/main.css}">
     <script defer th:src="@{/js/live.js}"></script>
 </head>
@@ -12,14 +12,14 @@
 <header th:fragment="header(active, live)" class="topbar">
     <div class="topbar-inner">
         <a class="brand" th:href="@{/}">Mandatum</a>
-        <nav>
+        <nav aria-label="Main">
             <a th:href="@{/}" th:classappend="${active == 'market'} ? 'active'" th:attrappend="aria-current=${active == 'market'} ? 'page'">Market</a>
             <a th:if="${user.trader}" th:href="@{/trading}" th:classappend="${active == 'trading'} ? 'active'" th:attrappend="aria-current=${active == 'trading'} ? 'page'">Trading</a>
         </nav>
         <!-- When the data is from. live.js keeps it up to date; without scripts there is a button -->
         <div th:if="${live}" class="as-of" data-live="as-of">
             <span th:if="${unavailable}" class="as-of-error" th:title="${unavailable}"><span class="as-of-label">Exchange </span>unavailable</span>
-            <span th:unless="${unavailable}"><span class="as-of-label">As of </span><span class="as-of-time" th:text="${#temporals.format(#temporals.createNow(), 'HH:mm:ss')}">10:00:00</span></span>
+            <span th:unless="${unavailable}"><span class="as-of-label">As of </span><span class="as-of-time" th:with="now=${@fmt.now()}"><time th:replace="~{fragments/layout :: local-time(${now})}"></time></span></span>
             <noscript><a href="" class="button">Refresh</a></noscript>
         </div>
         <div class="account">
@@ -30,6 +30,8 @@
         </div>
     </div>
 </header>
+<!-- In the server's time zone; live.js changes it to the browser's -->
+<time th:fragment="local-time(at)" th:datetime="${at}" th:title="${@fmt.dateTime(at)}" th:text="${@fmt.when(at)}">10:00:00</time>
 <!-- Floating over the page, so showing them does not move the layout -->
 <div th:fragment="messages" class="toasts" role="status" aria-live="polite">
     <div th:if="${notice}" class="toast" th:classappend="${notice.error} ? 'toast-error' : 'toast-ok'"><span th:text="${notice.before}"></span><a
@@ -47,12 +49,11 @@
             <option th:each="s : ${symbols}" th:value="${s}" th:text="${s}" th:selected="${s == order?.symbol}">SPY</option>
         </select>
     </label>
-    <label>Side
-        <select name="side">
-            <option value="BUY">Buy</option>
-            <option value="SELL" th:selected="${order?.side == 'SELL'}">Sell</option>
-        </select>
-    </label>
+    <fieldset class="side">
+        <legend>Side</legend>
+        <label class="side-buy"><input type="radio" name="side" value="BUY" th:checked="${order?.side != 'SELL'}">Buy</label>
+        <label class="side-sell"><input type="radio" name="side" value="SELL" th:checked="${order?.side == 'SELL'}">Sell</label>
+    </fieldset>
     <label>Price
         <input type="number" name="price" th:value="${order?.price}" min="1" step="1" required>
     </label>

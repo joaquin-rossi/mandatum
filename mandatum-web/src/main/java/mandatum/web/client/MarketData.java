@@ -3,9 +3,11 @@ package mandatum.web.client;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,9 +34,26 @@ import lombok.RequiredArgsConstructor;
 public class MarketData {
     public record Level(long price, long qty) {}
     public record Trade(long id, Instant time, long price, long qty, String aggressorSide) {}
+    // The trades of one second: in a busy market, one by one they could not be read. The price is the last
+    // one's, and so are the id and the side.
+    public record TradeGroup(long id, Instant time, long price, long low, long high, long qty, long count, String aggressorSide) {
+        static TradeGroup of(Trade t) {
+            return new TradeGroup(t.id(), t.time(), t.price(), t.price(), t.price(), t.qty(), 1, t.aggressorSide());
+        }
+
+        TradeGroup plus(Trade t) {
+            return new TradeGroup(t.id(), time, t.price(), Math.min(low, t.price()), Math.max(high, t.price()), qty + t.qty(), count + 1, t.aggressorSide());
+        }
+
+        // The same for the whole second, unlike the id
+        public long second() {
+            return time.getEpochSecond();
+        }
+    }
     public record Summary(String symbol, Level bestBid, Level bestAsk, Trade lastTrade) {}
 
-    private static final int MAX_TRADES = 20;
+    private static final int MAX_TRADE_GROUPS = 20;
+    private static final int LOADED_TRADES = 500;
 
     private final WebProperties properties;
     private final JsonMapper mapper;
@@ -66,10 +85,6 @@ public class MarketData {
     // Null when the market data is up to date
     public String unavailable() {
         return down.isEmpty() ? null : "No market data from the exchange";
-    }
-
-    public List<String> symbols() {
-        return List.copyOf(books.keySet());
     }
 
     public List<Summary> summaries() {
@@ -117,7 +132,7 @@ public class MarketData {
     // opened are in both; they have the same id.
     private void load(SymbolBook book) {
         book.reset();
-        for (var t : server.trades(token(), book.symbol(), MAX_TRADES)) {
+        for (var t : server.trades(token(), book.symbol(), LOADED_TRADES).reversed()) {
             book.trade(new Trade(t.tradeId(), t.time(), t.fill().price(), t.fill().qty(), t.aggressorSide()));
         }
     }
@@ -136,7 +151,9 @@ public class MarketData {
         private final String symbol;
         private final TreeMap<Long, Long> bids = new TreeMap<>(Comparator.reverseOrder());
         private final TreeMap<Long, Long> asks = new TreeMap<>();
-        private final TreeMap<Long, Trade> trades = new TreeMap<>(Comparator.reverseOrder());
+        // Newest first
+        private final Deque<TradeGroup> trades = new ArrayDeque<>();
+        private Trade lastTrade;
 
         SymbolBook(String symbol) {
             this.symbol = symbol;
@@ -159,8 +176,16 @@ public class MarketData {
         }
 
         synchronized void trade(Trade trade) {
-            trades.putIfAbsent(trade.id(), trade);
-            while (trades.size() > MAX_TRADES) trades.pollLastEntry();
+            if (lastTrade != null && trade.id() <= lastTrade.id()) return;
+            lastTrade = trade;
+            var last = trades.peekFirst();
+            if (last != null && last.second() == trade.time().getEpochSecond()) {
+                trades.pollFirst();
+                trades.addFirst(last.plus(trade));
+            } else {
+                trades.addFirst(TradeGroup.of(trade));
+                if (trades.size() > MAX_TRADE_GROUPS) trades.pollLast();
+            }
         }
 
         public synchronized List<Level> bids() {
@@ -176,12 +201,16 @@ public class MarketData {
             return new Depth(levels(bids), levels(asks));
         }
 
-        public synchronized List<Trade> trades() {
-            return List.copyOf(trades.values());
+        public synchronized Trade lastTrade() {
+            return lastTrade;
+        }
+
+        public synchronized List<TradeGroup> trades() {
+            return List.copyOf(trades);
         }
 
         synchronized Summary summary() {
-            return new Summary(symbol, first(bids), first(asks), trades.isEmpty() ? null : trades.firstEntry().getValue());
+            return new Summary(symbol, first(bids), first(asks), lastTrade);
         }
 
         private static List<Level> levels(TreeMap<Long, Long> side) {

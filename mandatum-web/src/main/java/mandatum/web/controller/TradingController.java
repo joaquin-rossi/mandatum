@@ -1,6 +1,7 @@
 package mandatum.web.controller;
 
 import java.io.Serializable;
+import java.util.Comparator;
 import java.util.List;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,7 +18,6 @@ import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
 import mandatum.web.client.MarketData;
 import mandatum.web.client.OpenOrder;
-import mandatum.web.client.TraderEventLine;
 import mandatum.web.view.Format;
 
 import lombok.RequiredArgsConstructor;
@@ -36,6 +36,7 @@ public class TradingController {
     // What the order form is filled with after submitting
     public record OrderInput(String symbol, String side, Long price, Long qty) implements Serializable {}
 
+    private static final String DEFAULT_ACTIVITY = "20";
     private static final int MAX_ACTIVITY = 500;
 
     private final MarketData market;
@@ -43,22 +44,31 @@ public class TradingController {
 
     // Also shown when the exchange is down, to say so
     @GetMapping
-    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "20") int activityLimit, Model model) {
+    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(required = false) String symbol,
+                   @RequestParam(defaultValue = DEFAULT_ACTIVITY) int activityLimit,
+                   @RequestParam(defaultValue = "100") long ordersLimit, Model model) {
         int limit = Math.clamp(activityLimit, 1, MAX_ACTIVITY);
         List<OpenOrder> openOrders = List.of();
-        List<TraderEventLine> activity = List.of();
+        var activity = new MandatumClient.Activity(List.of(), false);
         String unavailable = null;
         try {
-            openOrders = client.openOrders(user.getToken());
-            activity = client.activity(user.getToken(), limit);
+            openOrders = client.openOrders(user.getToken()).stream().sorted(Comparator.comparingLong(OpenOrder::orderId).reversed()).toList();
+            activity = client.activity(user.getToken(), Math.min(limit * 5, MAX_ACTIVITY));
         } catch (MandatumClient.RequestFailedException e) {
             unavailable = e.getMessage();
         }
-        model.addAttribute("openOrders", openOrders);
-        model.addAttribute("activity", activity);
-        model.addAttribute("moreActivity", activity.size() == limit && limit < MAX_ACTIVITY ? Math.min(limit * 5, MAX_ACTIVITY) : null);
+        model.addAttribute("openCount", (long) openOrders.size());
+        model.addAttribute("openOrders", openOrders.stream().limit(Math.max(ordersLimit, 1)).toList());
+        model.addAttribute("ordersLimit", ordersLimit);
+        model.addAttribute("moreOrders", openOrders.size() > ordersLimit ? Math.max(ordersLimit, 1) * 5L : null);
+        model.addAttribute("activityLimit", limit);
+        // Several events may be one line, so more are asked for than lines shown
+        model.addAttribute("activity", activity.lines().stream().limit(limit).toList());
+        model.addAttribute("moreActivity", (activity.more() || activity.lines().size() > limit) && limit < MAX_ACTIVITY ? Math.min(limit * 5, MAX_ACTIVITY) : null);
         model.addAttribute("unavailable", unavailable);
-        model.addAttribute("symbols", market.symbols());
+        model.addAttribute("activityFirst", limit > Integer.parseInt(DEFAULT_ACTIVITY));
+        model.addAttribute("summaries", market.summaries());
+        if (symbol != null && !model.containsAttribute("order")) model.addAttribute("order", new OrderInput(symbol, null, null, null));
         return "trading";
     }
 

@@ -5,6 +5,7 @@ import java.io.IOException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
+import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -23,6 +24,7 @@ public class WebSessions implements HandlerInterceptor, LogoutHandler {
     public record Ended(String token) {}
 
     private final MandatumClient server;
+    private final RequestCache requestCache;
     private final ApplicationEventPublisher events;
 
     @Override
@@ -30,6 +32,7 @@ public class WebSessions implements HandlerInterceptor, LogoutHandler {
         if (request.getUserPrincipal() instanceof Authentication auth
                 && auth.getPrincipal() instanceof WebUser user && user.isExpired()) {
             end(request, user);
+            requestCache.saveRequest(request, response);
             response.sendRedirect(request.getContextPath() + "/login?expired");
             return false;
         }

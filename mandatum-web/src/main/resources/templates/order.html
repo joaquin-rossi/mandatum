@@ -20,7 +20,7 @@
             <div class="order-actions" th:if="${details.open}">
                 <form th:if="${details.remaining > 1}" th:action="@{/trading/orders/{id}/reduce(id=${details.orderId})}" method="post" class="row-form">
                     <input type="hidden" name="back" th:value="${self}">
-                    <input type="number" name="qty" min="1" th:max="${details.remaining - 1}" step="1" required placeholder="Qty" aria-label="New quantity">
+                    <input type="number" name="qty" min="1" th:max="${details.remaining - 1}" step="1" required placeholder="New qty" aria-label="New remaining quantity">
                     <button type="submit">Reduce</button>
                 </form>
                 <form th:action="@{/trading/orders/{id}/cancel(id=${details.orderId})}" method="post">
@@ -47,8 +47,8 @@
             <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
             <tbody>
             <tr th:each="e : ${details.events}">
-                <td th:text="${@fmt.when(e.time)}" th:title="${@fmt.dateTime(e.time)}"></td>
-                <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
+                <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
+                <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
                 <td><span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
                     th:href="@{/market/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>

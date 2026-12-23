@@ -10,16 +10,31 @@
     <div th:replace="~{fragments/layout :: messages}"></div>
 
     <section class="panel">
-        <h2>New order</h2>
-        <form th:replace="~{fragments/layout :: order-form(${symbols})}"></form>
+        <div class="panel-head">
+            <h2>New order</h2>
+            <!-- trading.js shows the one of the chosen symbol; a click on a price takes it -->
+            <div class="quotes" data-live="quotes" data-topics="market">
+                <div class="quote" th:each="s : ${summaries}" th:data-key="${s.symbol}">
+                    <span>Bid <button type="button" class="link bid" th:disabled="${s.bestBid == null}" th:data-price="${s.bestBid?.price}" th:text="${@fmt.number(s.bestBid?.price)}">498</button></span>
+                    <span>Ask <button type="button" class="link ask" th:disabled="${s.bestAsk == null}" th:data-price="${s.bestAsk?.price}" th:text="${@fmt.number(s.bestAsk?.price)}">502</button></span>
+                    <span>Last <button type="button" class="link" th:disabled="${s.lastTrade == null}" th:data-price="${s.lastTrade?.price}" th:text="${@fmt.number(s.lastTrade?.price)}">500</button></span>
+                </div>
+            </div>
+        </div>
+        <form th:replace="~{fragments/layout :: order-form(${summaries.![symbol]})}"></form>
     </section>
 
-    <div class="columns">
-        <section class="panel" data-live="orders" data-topics="trader">
-            <h2>Open orders</h2>
+    <!-- On narrow screens, one list at a time -->
+    <div class="tabs" role="radiogroup" aria-label="List">
+        <label><input type="radio" name="tab" id="tab-orders" th:checked="${!activityFirst}">Open orders <span class="count" data-live="orders-count" data-topics="trader" th:text="${@fmt.number(openCount)}">3</span></label>
+        <label><input type="radio" name="tab" id="tab-activity" th:checked="${activityFirst}">Activity</label>
+    </div>
+    <div class="columns tabbed">
+        <section class="panel orders-panel" data-live="orders" data-topics="trader">
+            <h2>Open orders <span class="count" th:text="${@fmt.number(openCount)}">3</span></h2>
             <table class="data orders">
                 <colgroup>
-                    <col style="width: 64px"><col><col style="width: 56px"><col><col><col style="width: 84px">
+                    <col style="width: 84px"><col><col style="width: 48px"><col style="width: 104px"><col style="width: 88px"><col style="width: 80px">
                 </colgroup>
                 <thead>
                 <tr>
@@ -28,7 +43,7 @@
                     <th>Side</th>
                     <th class="num">Price</th>
                     <th class="num">Remaining</th>
-                    <th></th>
+                    <th aria-label="Actions"></th>
                 </tr>
                 </thead>
                 <tbody>
@@ -36,8 +51,8 @@
                     <td data-label="Order"><a th:href="@{/trading/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
                     <td data-label="Symbol"><a th:href="@{/market/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a></td>
                     <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
-                    <td class="num" data-label="Price" th:text="${@fmt.number(o.price)}"></td>
-                    <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}"></td>
+                    <td class="num" data-label="Price" th:text="${@fmt.number(o.price)}" th:title="${@fmt.number(o.price)}"></td>
+                    <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}" th:title="${@fmt.number(o.remaining)}"></td>
                     <td class="actions">
                         <form th:action="@{/trading/orders/{id}/cancel(id=${o.orderId})}" method="post">
                             <button type="submit" class="danger" th:aria-label="'Cancel order ' + ${o.orderId}">Cancel</button>
@@ -47,17 +62,18 @@
                 <tr th:if="${#lists.isEmpty(openOrders)}"><td colspan="6" class="empty">No open orders</td></tr>
                 </tbody>
             </table>
+            <a th:if="${moreOrders}" class="more" data-swap th:href="@{/trading(ordersLimit=${moreOrders},activityLimit=${activityLimit})}">Show more</a>
         </section>
 
-        <section class="panel" data-live="activity" data-topics="trader">
+        <section class="panel activity-panel" data-live="activity" data-topics="trader">
             <h2>Activity</h2>
             <table class="data activity">
                 <colgroup><col class="date"><col class="event"><col></colgroup>
                 <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
                 <tbody>
                 <tr th:each="e : ${activity}">
-                    <td th:text="${@fmt.when(e.time)}" th:title="${@fmt.dateTime(e.time)}"></td>
-                    <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
+                    <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
+                    <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
                     <td><a th:href="@{/trading/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
                         th:href="@{/market/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
                         th:href="@{/market/{s}/trades/{id}(s=${e.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
@@ -65,9 +81,10 @@
                 <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>
                 </tbody>
             </table>
-            <a th:if="${moreActivity}" class="more" th:href="@{/trading(activityLimit=${moreActivity})}">Show more</a>
+            <a th:if="${moreActivity}" class="more" data-swap th:href="@{/trading(activityLimit=${moreActivity},ordersLimit=${ordersLimit})}">Show more</a>
         </section>
     </div>
 </main>
+<script th:src="@{/js/trading.js}"></script>
 </body>
 </html>

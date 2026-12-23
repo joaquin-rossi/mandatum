@@ -35,6 +35,8 @@ public class LiveController {
     private static final Duration MAX_OPEN = Duration.ofMinutes(5);
     // A closed page is noticed only when writing to it; until then it keeps its trader's stream from the exchange
     private static final Duration HEARTBEAT = Duration.ofSeconds(30);
+    // Between two notices to a page: nobody reads faster, and in a busy market each one is a reload
+    private static final Duration MIN_INTERVAL = Duration.ofMillis(250);
 
     private final MarketData market;
     private final TraderEvents traders;
@@ -66,21 +68,22 @@ public class LiveController {
     // The browser connects again and, without a session, goes to the login
     @EventListener
     void sessionEnded(WebSessions.Ended ended) {
-        pages.stream().filter(p -> p.token.equals(ended.token())).forEach(p -> p.emitter.complete());
+        pages.stream().filter(p -> ended.token().equals(p.token)).forEach(p -> p.emitter.complete());
     }
 
     @GetMapping(path = "/live", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter live(@RequestParam(defaultValue = "") Set<String> topics, @AuthenticationPrincipal WebUser user) throws IOException {
-        var untilExpired = Duration.between(Instant.now(), user.getTokenExpiresAt()).plusSeconds(1);
-        var emitter = new SseEmitter(Math.max(1000, Math.min(MAX_OPEN.toMillis(), untilExpired.toMillis())));
-        var page = new Page(emitter, user.getToken(), topics);
+        // Without a session, only the availability: what the login shows
+        var open = user == null ? MAX_OPEN : Duration.between(Instant.now(), user.getTokenExpiresAt()).plusSeconds(1);
+        var emitter = new SseEmitter(Math.clamp(open.toMillis(), 1000, MAX_OPEN.toMillis()));
+        var page = new Page(emitter, user == null ? null : user.getToken(), user == null ? Set.of() : topics);
         emitter.onCompletion(page::close);
         emitter.onError(e -> page.close());
         emitter.onTimeout(emitter::complete);
 
         emitter.send(SseEmitter.event().reconnectTime(1000).comment("open"));
         pages.add(page);
-        if (topics.contains("trader") && user.isTrader()) page.closeWith(traders.follow(user.getToken(), page::changed));
+        if (topics.contains("trader") && user != null && user.isTrader()) page.closeWith(traders.follow(user.getToken(), page::changed));
         return emitter;
     }
 
@@ -89,6 +92,7 @@ public class LiveController {
         private final String token;
         private final Set<String> topics;
         private final AtomicBoolean queued = new AtomicBoolean();
+        private volatile long lastSent = System.nanoTime() - MIN_INTERVAL.toNanos();
         private List<AutoCloseable> onClose = new ArrayList<>();
 
         Page(SseEmitter emitter, String token, Set<String> topics) {
@@ -116,10 +120,12 @@ public class LiveController {
         void changed() {
             if (queued.getAndSet(true)) return;
             Thread.startVirtualThread(() -> {
-                queued.set(false);
                 try {
+                    Thread.sleep(Duration.ofNanos(lastSent + MIN_INTERVAL.toNanos() - System.nanoTime()));
+                    lastSent = System.nanoTime();
+                    queued.set(false);
                     emitter.send(SseEmitter.event().data("changed"));
-                } catch (IOException | IllegalStateException e) {
+                } catch (IOException | IllegalStateException | InterruptedException e) {
                     close();
                 }
             });

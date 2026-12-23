@@ -4,18 +4,31 @@
 <body class="login-page">
 <main class="login">
     <h1>Mandatum</h1>
-    <!-- One line that says what is going on, rather than a message added to the page -->
-    <p class="login-status" role="status" th:with="failed=${loginError != null or param.expired != null}" th:classappend="${failed} ? 'ask' : 'muted'"
-       th:text="${loginError != null} ? ${loginError} : (${param.expired != null} ? 'Session expired. Please sign in again.' : (${param.logout != null} ? 'You have signed out.' : 'Sign in with your exchange account.'))"></p>
-    <form th:action="@{/login}" method="post" class="stack">
-        <label>Username
-            <input type="text" name="username" autocomplete="username" required autofocus>
-        </label>
-        <label>Password
-            <input type="password" name="password" autocomplete="current-password" required>
-        </label>
-        <button type="submit" class="primary">Sign in</button>
-    </form>
+    <p class="muted">Limit orders, matched by price and time.</p>
+    <section class="panel">
+        <!-- One line that says what is going on, rather than a message added to the page -->
+        <p class="login-status" role="status" th:with="failed=${loginError != null or param.expired != null}" th:classappend="${failed} ? 'ask' : 'muted'"
+           th:text="${loginError != null} ? ${loginError} : (${param.expired != null} ? 'Your session has ended. Sign in again.' : (${param.logout != null} ? 'You have signed out.' : 'Sign in with your exchange account.'))"></p>
+        <form th:action="@{/login}" method="post" class="stack">
+            <label>Username
+                <input type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus>
+            </label>
+            <label>Password
+                <input type="password" name="password" autocomplete="current-password" required>
+            </label>
+            <button type="submit" class="primary">Sign in</button>
+        </form>
+        <div class="demo" th:unless="${#lists.isEmpty(demoAccounts)}">
+            <h2>Demo accounts</h2>
+            <form th:each="a : ${demoAccounts}" th:action="@{/login}" method="post">
+                <input type="hidden" name="username" th:value="${a.name}">
+                <input type="hidden" name="password" th:value="${a.password}">
+                <button type="submit"><span th:text="${a.name}">alice</span> <span class="muted" th:text="${a.role}">Trader</span></button>
+            </form>
+        </div>
+    </section>
+    <p class="exchange-status" data-live="exchange" th:classappend="${unavailable} ? 'ask' : 'muted'"
+       th:text="${unavailable} ? 'Exchange unavailable: signing in will not work now' : 'Exchange online'">Exchange online</p>
 </main>
 </body>
 </html>

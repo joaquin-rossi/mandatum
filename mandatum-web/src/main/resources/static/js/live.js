@@ -2,6 +2,7 @@
 // data-topics), asks the server for the same page and applies what changed inside those regions.
 // Nodes are updated in place, so focus, scroll and typed values are kept.
 (() => {
+    localizeTimes(document);
     if (!document.querySelector('[data-live]')) return;
 
     const url = new URL('../live', document.currentScript.src);
@@ -13,7 +14,22 @@
     let pending = false;
 
     // Once a form is sent, stop: another request could take the message meant for the next page
-    addEventListener('submit', () => { leaving = true; });
+    addEventListener('submit', () => {
+        leaving = true;
+        sessionStorage.scroll = `${scrollY} ${location.pathname}`;
+    });
+    // Back on the same page after sending a form (e.g. canceling an order), stay where it was
+    const [scroll, path] = (sessionStorage.scroll ?? '').split(' ');
+    sessionStorage.removeItem('scroll');
+    if (path === location.pathname) scrollTo(0, scroll);
+
+    // Links to the same page with other parameters, without leaving it
+    addEventListener('click', e => {
+        if (!e.target.matches('a[data-swap]') || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        history.replaceState(null, '', e.target.href);
+        update();
+    });
     addEventListener('pagehide', () => source.close());
     addEventListener('pageshow', e => {
         leaving = false;
@@ -24,15 +40,19 @@
     async function refresh() {
         const response = await fetch(location.href, { signal: AbortSignal.timeout(5000) });
         if (leaving) return;
-        // The session ended: go where the server sends us (the login)
-        if (response.redirected) return location.assign(response.url);
+        // The session ended
+        if (response.redirected) return location.assign(new URL('login?expired', new URL('..', url)));
         if (!response.ok) throw new Error(response.status);
 
         const page = new DOMParser().parseFromString(await response.text(), 'text/html');
         if (leaving) return;
+        localizeTimes(page);
         for (const region of document.querySelectorAll('[data-live]')) {
-            // Do not move the buttons under the pointer
-            if (region.querySelector('.actions:hover')) continue;
+            // Do not move the buttons under the pointer: update once it leaves
+            if (region.querySelector('.actions:hover')) {
+                region.addEventListener('mouseout', () => setTimeout(update), { once: true });
+                continue;
+            }
             const updated = page.querySelector(`[data-live="${region.dataset.live}"]`);
             if (updated) morph(region, updated);
         }
@@ -139,10 +159,29 @@
     }
 
     function tick() {
-        const time = document.querySelector('.as-of-time');
+        const time = document.querySelector('.as-of-time time');
         if (time && connected && !document.body.classList.contains('stale')) {
-            time.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
+            time.textContent = clock(new Date());
         }
+    }
+
+    // Written by the server in its time zone, which may not be the user's. Today's without the date.
+    function localizeTimes(root) {
+        for (const time of root.querySelectorAll('time[datetime]')) {
+            const at = new Date(time.dateTime);
+            const full = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${clock(at)}`;
+            const today = at.toDateString() === new Date().toDateString();
+            time.textContent = today && !('full' in time.dataset) ? clock(at) : full;
+            if (time.title) time.title = full;
+        }
+    }
+
+    function clock(at) {
+        return [at.getHours(), at.getMinutes(), at.getSeconds()].map(pad).join(':');
+    }
+
+    function pad(number) {
+        return String(number).padStart(2, '0');
     }
 
     setInterval(tick, 1000);

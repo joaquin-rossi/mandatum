@@ -13,6 +13,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(webSessions).excludePathPatterns("/login", "/css/**", "/js/**", "/error");
+        registry.addInterceptor(webSessions).excludePathPatterns("/login", "/css/**", "/js/**", "/img/**", "/error");
     }
 }
