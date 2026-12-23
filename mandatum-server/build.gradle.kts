@@ -25,3 +25,8 @@ java {
         languageVersion = JavaLanguageVersion.of(21)
     }
 }
+
+tasks.bootRun {
+    // The data folder is in the root
+    workingDir = rootDir
+}

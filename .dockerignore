@@ -1,0 +1,8 @@
+# Only what the images are built from
+*
+!gradle
+!gradle.properties
+!settings.gradle.kts
+!mandatum-*
+**/build
+**/data

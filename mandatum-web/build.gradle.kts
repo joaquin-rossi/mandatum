@@ -13,7 +13,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
     implementation("org.springframework.boot:spring-boot-starter-session-jdbc")
-    runtimeOnly(libs.sqlite.jdbc)
+    runtimeOnly("org.postgresql:postgresql")
 
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)

@@ -7,5 +7,5 @@ build
 # Ignore Kotlin plugin data
 .kotlin
 
-# Databases of the servers
-data/
+# Databases of the server and the web
+/data/

@@ -12,7 +12,7 @@ spring:
 
 mandatum:
   # Where the database (mandatum-server.db) is. Relative to the working directory; delete it to start from scratch
-  data-dir: data
+  data-dir: data/server
   users:
     - name: admin
       password: admin

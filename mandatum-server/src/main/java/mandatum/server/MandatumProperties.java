@@ -15,7 +15,7 @@ public record MandatumProperties(
 ) {
     public MandatumProperties {
         if (tokenTtl == null) tokenTtl = Duration.ofMinutes(30);
-        if (dataDir == null) dataDir = Path.of("data");
+        if (dataDir == null) dataDir = Path.of("data/server");
     }
 
     public Path database() {

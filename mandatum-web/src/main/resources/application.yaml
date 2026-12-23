@@ -8,14 +8,15 @@ server:
         same-site: lax
 
 spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/mandatum
+    username: mandatum
+    password: mandatum
   session:
     jdbc:
       initialize-schema: always
-      schema: classpath:org/springframework/session/jdbc/schema-sqlite.sql
 
 mandatum:
-  # Where the database (mandatum-web.db, with the web sessions) is. Relative to the working directory
-  data-dir: data
   server:
     url: http://localhost:8080
     # Technical user used to follow market data for all web users
