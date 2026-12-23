@@ -30,20 +30,25 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
             spreadPercent = BigDecimal.valueOf(ask - bid).movePointRight(2)
                 .divide(midPrice, 2, RoundingMode.HALF_UP).toPlainString() + "%";
         }
-        var groups = groups(bids, asks);
-        if (!groups.contains(group)) group = 1;
+        if (!isPowerOfTen(group)) group = 1;
+        var groups = groups(bids, asks, group);
         var shownBids = rows(grouped(depth.bids(), group, false)).stream().limit(MAX_ROWS).toList();
         var shownAsks = rows(grouped(depth.asks(), group, true)).stream().limit(MAX_ROWS).toList();
         return new BookView(shownBids, shownAsks, spread, spreadPercent, mid, DepthChart.of(bids, asks), group, groups);
     }
 
-    // One by one, and about 0.1%, 1% and 10% of the price
-    private static List<Long> groups(List<Row> bids, List<Row> asks) {
-        if (bids.isEmpty() && asks.isEmpty()) return List.of(1L);
-        long price = (bids.isEmpty() ? asks : bids).getFirst().price();
+    // One by one, and about 0.1%, 1% and 10% of the price. Also the chosen one, which stays when the price
+    // moves to where it would not be offered.
+    private static List<Long> groups(List<Row> bids, List<Row> asks, long chosen) {
+        long price = bids.isEmpty() && asks.isEmpty() ? 1 : (bids.isEmpty() ? asks : bids).getFirst().price();
         long magnitude = 1;
         while (price / magnitude >= 10) magnitude *= 10;
-        return LongStream.of(1, magnitude / 1000, magnitude / 100, magnitude / 10).filter(g -> g > 0).distinct().boxed().toList();
+        return LongStream.of(1, magnitude / 1000, magnitude / 100, magnitude / 10, chosen).filter(g -> g > 0).distinct().sorted().boxed().toList();
+    }
+
+    private static boolean isPowerOfTen(long value) {
+        while (value >= 10 && value % 10 == 0) value /= 10;
+        return value == 1;
     }
 
     // Away from the mid, so a price shown is never better than the orders in it
