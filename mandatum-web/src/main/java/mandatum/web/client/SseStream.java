@@ -8,39 +8,48 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import lombok.extern.slf4j.Slf4j;
 
-// Follows a server-sent events stream on a virtual thread, reconnecting when it drops.
+// Follows a server-sent events stream on a virtual thread, reconnecting when it drops, until closed.
 @Slf4j
-final class SseStream {
+final class SseStream implements AutoCloseable {
     private static final Duration RETRY = Duration.ofSeconds(2);
 
-    private SseStream() {}
+    private final Thread thread;
+    private volatile boolean closed;
+    private volatile Stream<String> body;
 
     // onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
-    static void follow(HttpClient client, URI uri, Supplier<String> authorization, Runnable onConnect, Runnable onDisconnect,
-                       BiConsumer<String, String> onEvent) {
-        Thread.ofVirtual().name("sse " + uri.getPath()).start(() -> {
-            while (true) {
+    private SseStream(HttpClient client, URI uri, Supplier<String> authorization, Runnable onConnect, Runnable onDisconnect,
+                      BiConsumer<String, String> onEvent) {
+        thread = Thread.ofVirtual().name("sse " + uri.getPath()).unstarted(() -> {
+            while (!closed) {
                 try {
                     var request = HttpRequest.newBuilder(uri)
                         .header("Authorization", authorization.get())
                         .header("Accept", "text/event-stream")
                         .build();
                     var response = client.send(request, HttpResponse.BodyHandlers.ofLines());
+                    body = response.body();
+                    if (closed) {
+                        body.close();
+                        return;
+                    }
                     if (response.statusCode() == 200) {
                         onConnect.run();
-                        read(response, onEvent);
+                        read(response.body(), onEvent);
                     } else {
                         log.warn("{} answered {}", uri, response.statusCode());
                         response.body().close();
                     }
                 } catch (IOException | RuntimeException e) {
-                    log.debug("{} disconnected: {}", uri, e.toString());
+                    if (!closed) log.debug("{} disconnected: {}", uri, e.toString());
                 } catch (InterruptedException e) {
                     return;
                 }
+                if (closed) return;
                 onDisconnect.run();
                 try {
                     Thread.sleep(RETRY);
@@ -51,10 +60,25 @@ final class SseStream {
         });
     }
 
-    private static void read(HttpResponse<java.util.stream.Stream<String>> response, BiConsumer<String, String> onEvent) {
+    static SseStream follow(HttpClient client, URI uri, Supplier<String> authorization, Runnable onConnect, Runnable onDisconnect,
+                            BiConsumer<String, String> onEvent) {
+        var stream = new SseStream(client, uri, authorization, onConnect, onDisconnect, onEvent);
+        stream.thread.start();
+        return stream;
+    }
+
+    @Override
+    public void close() {
+        closed = true;
+        var current = body;
+        if (current != null) current.close();
+        thread.interrupt();
+    }
+
+    private static void read(Stream<String> body, BiConsumer<String, String> onEvent) {
         var event = new String[1];
         var data = new StringBuilder();
-        response.body().forEach(line -> {
+        body.forEach(line -> {
             if (line.isEmpty()) {
                 if (event[0] != null && !data.isEmpty()) {
                     onEvent.accept(event[0], data.toString());

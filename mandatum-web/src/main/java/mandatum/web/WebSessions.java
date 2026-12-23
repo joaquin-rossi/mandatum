@@ -2,6 +2,7 @@ package mandatum.web;
 
 import java.io.IOException;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.stereotype.Component;
@@ -19,7 +20,10 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 public class WebSessions implements HandlerInterceptor, LogoutHandler {
+    public record Ended(String token) {}
+
     private final MandatumClient server;
+    private final ApplicationEventPublisher events;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
@@ -45,6 +49,7 @@ public class WebSessions implements HandlerInterceptor, LogoutHandler {
     }
 
     private void revoke(WebUser user) {
+        events.publishEvent(new Ended(user.getToken()));
         if (user.isExpired()) return;
         try {
             server.revoke(user.getToken());

@@ -19,7 +19,7 @@
         <!-- When the data is from. live.js keeps it up to date; without scripts there is a button -->
         <div th:if="${live}" class="as-of" data-live="as-of">
             <span th:if="${unavailable}" class="as-of-error" th:title="${unavailable}"><span class="as-of-label">Exchange </span>unavailable</span>
-            <span th:unless="${unavailable}"><span class="as-of-label">As of </span><span th:text="${#temporals.format(#temporals.createNow(), 'HH:mm:ss')}">10:00:00</span></span>
+            <span th:unless="${unavailable}"><span class="as-of-label">As of </span><span class="as-of-time" th:text="${#temporals.format(#temporals.createNow(), 'HH:mm:ss')}">10:00:00</span></span>
             <noscript><a href="" class="button">Refresh</a></noscript>
         </div>
         <div class="account">
@@ -41,10 +41,8 @@
     <div th:if="${message}" class="toast toast-ok" th:text="${message}"></div>
     <div th:if="${error}" class="toast toast-error" th:text="${error}"></div>
 </div>
-<form th:fragment="order-form(symbols, selected, back)" class="order-form" th:action="@{/trading/orders}" method="post">
-    <input type="hidden" name="back" th:value="${back}">
-    <input th:if="${selected}" type="hidden" name="symbol" th:value="${selected}">
-    <label th:unless="${selected}">Symbol
+<form th:fragment="order-form(symbols)" class="order-form" th:action="@{/trading/orders}" method="post">
+    <label>Symbol
         <select name="symbol" required>
             <option th:each="s : ${symbols}" th:value="${s}" th:text="${s}" th:selected="${s == order?.symbol}">SPY</option>
         </select>

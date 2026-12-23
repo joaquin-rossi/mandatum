@@ -29,7 +29,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
-                .requestMatchers("/trader").hasRole("TRADER")
+                .requestMatchers("/trader", "/trader/**").hasRole("TRADER")
                 .requestMatchers(HttpMethod.GET).authenticated()
                 .requestMatchers("/orders/**").hasRole("TRADER")
                 .anyRequest().authenticated())

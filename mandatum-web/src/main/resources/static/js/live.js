@@ -1,14 +1,25 @@
-// Keeps the page up to date: asks the server for the same page and applies what changed inside the
-// [data-live] regions. Nodes are updated in place, so focus, scroll and typed values are kept.
+// Keeps the page up to date: when the web says that what a [data-live] region shows changed (its
+// data-topics), asks the server for the same page and applies what changed inside those regions.
+// Nodes are updated in place, so focus, scroll and typed values are kept.
 (() => {
-    const INTERVAL = 2000;
-    let leaving = false;
-
     if (!document.querySelector('[data-live]')) return;
+
+    const url = new URL('../live', document.currentScript.src);
+    url.searchParams.set('topics', [...new Set([...document.querySelectorAll('[data-topics]')].map(e => e.dataset.topics))].join(','));
+    let source;
+    let connected = false;
+    let leaving = false;
+    let running = false;
+    let pending = false;
 
     // Once a form is sent, stop: another request could take the message meant for the next page
     addEventListener('submit', () => { leaving = true; });
-    addEventListener('pageshow', () => { leaving = false; });
+    addEventListener('pagehide', () => source.close());
+    addEventListener('pageshow', e => {
+        leaving = false;
+        if (e.persisted) connect();
+    });
+    document.addEventListener('visibilitychange', () => { if (pending) update(); });
 
     async function refresh() {
         const response = await fetch(location.href, { signal: AbortSignal.timeout(5000) });
@@ -82,16 +93,58 @@
         return node.dataset?.key;
     }
 
-    async function loop() {
-        if (!document.hidden && !leaving) {
-            try {
-                await refresh();
-                document.body.classList.remove('stale');
-            } catch {
-                document.body.classList.add('stale');
+    function connect() {
+        source = new EventSource(url);
+        // What changed while not connected is not told: reload once
+        source.onopen = () => {
+            connected = true;
+            update();
+        };
+        source.onmessage = update;
+        source.onerror = () => {
+            connected = false;
+            // The browser connects again by itself, also each time the web ends the stream; stale only if that takes a while
+            setTimeout(() => { if (!connected) stale(true); }, 3000);
+            if (source.readyState === EventSource.CLOSED) {
+                // Not a stream (e.g. the session ended): the reload follows a redirect to the login
+                update();
+                setTimeout(connect, 2000);
             }
-        }
-        setTimeout(loop, INTERVAL);
+        };
     }
-    setTimeout(loop, INTERVAL);
+
+    // One reload at a time; changes told meanwhile need one more after it. A hidden page waits until shown.
+    async function update() {
+        if (leaving) return;
+        if (running || document.hidden) {
+            pending = true;
+            return;
+        }
+        running = true;
+        pending = false;
+        try {
+            await refresh();
+            stale(!connected);
+        } catch {
+            stale(true);
+        }
+        running = false;
+        if (pending) update();
+    }
+
+    // While connected, the data is current: show the time as of now
+    function stale(value) {
+        document.body.classList.toggle('stale', value);
+        tick();
+    }
+
+    function tick() {
+        const time = document.querySelector('.as-of-time');
+        if (time && connected && !document.body.classList.contains('stale')) {
+            time.textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
+        }
+    }
+
+    setInterval(tick, 1000);
+    connect();
 })();

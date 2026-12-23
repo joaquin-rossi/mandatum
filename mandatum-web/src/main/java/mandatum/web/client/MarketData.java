@@ -1,5 +1,6 @@
 package mandatum.web.client;
 
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -12,6 +13,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -40,16 +43,24 @@ public class MarketData {
     private final Map<String, SymbolBook> books = new ConcurrentSkipListMap<>();
     // Streams not connected; until one connects, what it brings is missing or old
     private final Set<String> down = ConcurrentHashMap.newKeySet();
+    private final List<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
         var uri = properties.resolve("/exchange/events");
         down.add(uri.toString());
-        SseStream.follow(client, uri, this::authorization, () -> down.remove(uri.toString()), () -> down.add(uri.toString()), (type, data) -> {
+        SseStream.follow(client, uri, this::authorization, () -> up(uri), () -> down(uri), (type, data) -> {
             if (type.equals("SymbolCreated")) {
-                follow(mapper.readTree(data).get("symbol").asString());
+                var symbol = mapper.readTree(data).get("symbol").asString();
+                follow(symbol);
+                changed(symbol);
             }
         });
+    }
+
+    // Called with the symbol that changed, or null when what changed is the availability, which all pages show
+    public void onChange(Consumer<String> listener) {
+        listeners.add(listener);
     }
 
     // Null when the market data is up to date
@@ -77,8 +88,8 @@ public class MarketData {
         down.add(uri.toString());
         SseStream.follow(client, uri, this::authorization, () -> {
             load(book);
-            down.remove(uri.toString());
-        }, () -> down.add(uri.toString()), (type, data) -> {
+            up(uri);
+        }, () -> down(uri), (type, data) -> {
             var event = mapper.readTree(data);
             switch (type) {
                 case "LevelUpdated" -> book.level(event.get("side").asString(), event.get("price").asLong(), event.get("qty").asLong());
@@ -86,7 +97,20 @@ public class MarketData {
                     event.get("fill").get("qty").asLong(), event.get("aggressorSide").asString()));
                 default -> {}
             }
+            changed(symbol);
         });
+    }
+
+    private void up(URI uri) {
+        if (down.remove(uri.toString())) changed(null);
+    }
+
+    private void down(URI uri) {
+        if (down.add(uri.toString())) changed(null);
+    }
+
+    private void changed(String symbol) {
+        listeners.forEach(l -> l.accept(symbol));
     }
 
     // The stream sends the current levels, but not the past trades. Those made since it was

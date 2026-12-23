@@ -9,7 +9,7 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel" data-live="details">
+    <section class="panel" data-live="details" data-topics="trader">
         <!-- Its height is the text's, so the actions come and go without moving anything -->
         <div class="order-head">
             <div>
@@ -40,7 +40,7 @@
         </dl>
     </section>
 
-    <section class="panel" data-live="history">
+    <section class="panel" data-live="history" data-topics="trader">
         <h2>History</h2>
         <table class="data activity">
             <colgroup><col class="date"><col class="event"><col></colgroup>

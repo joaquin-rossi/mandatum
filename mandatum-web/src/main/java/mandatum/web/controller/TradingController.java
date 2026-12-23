@@ -65,8 +65,7 @@ public class TradingController {
     @PostMapping("/orders")
     String submit(@AuthenticationPrincipal WebUser user,
                   @RequestParam String symbol, @RequestParam String side,
-                  @RequestParam long price, @RequestParam long qty,
-                  @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+                  @RequestParam long price, @RequestParam long qty, RedirectAttributes redirect) {
         // Keep the symbol and side for the next order; after an error, everything
         try {
             var result = client.submit(user.getToken(), symbol, side, price, qty);
@@ -77,7 +76,7 @@ public class TradingController {
             redirect.addFlashAttribute("error", e.getMessage());
             redirect.addFlashAttribute("order", new OrderInput(symbol, side, price, qty));
         }
-        return "redirect:" + safe(back);
+        return "redirect:/trading";
     }
 
     @PostMapping("/orders/{orderId}/cancel")

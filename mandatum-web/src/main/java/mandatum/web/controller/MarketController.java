@@ -37,7 +37,6 @@ public class MarketController {
         }
         model.addAttribute("book", book.get());
         model.addAttribute("view", BookView.of(book.get().depth()));
-        model.addAttribute("symbols", market.symbols());
         model.addAttribute("unavailable", market.unavailable());
         return "symbol";
     }

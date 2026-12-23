@@ -9,7 +9,7 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel" data-live="depth">
+    <section class="panel" data-live="depth" th:data-topics="'symbol:' + ${book.symbol}">
         <h2>Depth</h2>
         <div class="depth" th:with="c=${view.chart}">
             <div th:if="${c.empty}" class="depth-empty empty">No orders on the book</div>
@@ -47,7 +47,7 @@
     </section>
 
     <div class="columns">
-        <section class="panel" data-live="book">
+        <section class="panel" data-live="book" th:data-topics="'symbol:' + ${book.symbol}">
             <h2>Order book</h2>
             <!-- Always present, with dashes when a side is empty, so it never moves the levels -->
             <div class="spread">
@@ -73,29 +73,22 @@
             </div>
         </section>
 
-        <div class="column">
-            <section class="panel order-entry" th:if="${user.trader}">
-                <h2>New order</h2>
-                <form th:replace="~{fragments/layout :: order-form(${symbols}, ${book.symbol}, '/market/' + ${book.symbol})}"></form>
-            </section>
-
-            <section class="panel" data-live="trades">
-                <h2>Recent trades</h2>
-                <table class="data">
-                    <thead><tr><th>Trade</th><th>Time</th><th class="num">Price</th><th class="num">Qty</th><th class="wide">Aggressor</th></tr></thead>
-                    <tbody>
-                    <tr th:each="t : ${book.trades}" th:data-key="${t.id}">
-                        <td><a th:href="@{/market/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
-                        <td th:text="${@fmt.time(t.time)}"></td>
-                        <td class="num" th:text="${@fmt.number(t.price)}" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
-                        <td class="num" th:text="${@fmt.number(t.qty)}"></td>
-                        <td class="wide" th:text="${t.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
-                    </tr>
-                    <tr th:if="${#lists.isEmpty(book.trades)}"><td colspan="5" class="empty">No trades</td></tr>
-                    </tbody>
-                </table>
-            </section>
-        </div>
+        <section class="panel" data-live="trades" th:data-topics="'symbol:' + ${book.symbol}">
+            <h2>Recent trades</h2>
+            <table class="data">
+                <thead><tr><th>Trade</th><th>Time</th><th class="num">Price</th><th class="num">Qty</th><th class="wide">Aggressor</th></tr></thead>
+                <tbody>
+                <tr th:each="t : ${book.trades}" th:data-key="${t.id}">
+                    <td><a th:href="@{/market/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
+                    <td th:text="${@fmt.time(t.time)}"></td>
+                    <td class="num" th:text="${@fmt.number(t.price)}" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
+                    <td class="num" th:text="${@fmt.number(t.qty)}"></td>
+                    <td class="wide" th:text="${t.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(book.trades)}"><td colspan="5" class="empty">No trades</td></tr>
+                </tbody>
+            </table>
+        </section>
     </div>
 </main>
 </body>
