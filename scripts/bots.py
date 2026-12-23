@@ -2,7 +2,7 @@
 """Two bots that make a market look alive: bot-bid only buys and bot-ask only sells.
 
 Between them they act for everybody in a market:
-- Market makers keep orders around the fair price: few at the best prices, more behind them, and walls at round prices.
+- Market makers keep orders around the fair price: few at the best prices, and more the further away.
 - Investors buy or sell for minutes at a time, and push the price as they do.
 - News move the price at once, and bring many trades.
 - Everybody else trades at the best prices, more when others do.
@@ -22,8 +22,8 @@ from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from urllib.parse import urlsplit
 
 CHANGES_PER_TRADE = 2  # orders added, reduced or canceled for each trade
-LEVEL_QTY = 250  # typical quantity at a price where there are many orders
-ORDER_QTY = 80  # typical quantity of an order that waits on the book
+LEVEL_QTY = 400  # typical quantity at a price
+ORDERS = 3  # and in how many orders
 TRADE_QTY = 25  # typical quantity of one that takes others
 LEVELS = 25  # prices with orders on each side
 MAX_WAIT = 10  # seconds between attempts when the server does not answer
@@ -105,11 +105,12 @@ class Bot:
 
     def wanted(self, price, market):
         """The quantity there should be at a price."""
-        distance = max(0, (price - market.quoted) * self.away) / market.depth
-        crowd = drift(self.crowds.get(price, random.gauss(0, 0.5)), 60, 0.09, 0.1)
+        distance = abs(price - self.best(market)) / (LEVELS * market.step)
+        crowd = drift(self.crowds.get(price, random.gauss(0, 0.15)), 60, 0.03, 0.1)
         self.crowds[price] = crowd
-        wall = 2.5 if price % market.round == 0 else 1
-        return LEVEL_QTY * wall * math.exp(crowd) * (0.4 + 2 * distance) * math.exp(-distance)
+        wall = 1.25 if price % market.round == 0 else 1
+        # Always more further away, until the last ones
+        return LEVEL_QTY * wall * math.exp(crowd) * (0.2 + 1.8 * distance) * min(1, max(0, 5 * (1.05 - distance)))
 
     def make(self, market):
         """Adds, reduces or cancels an order, where the book differs most from what it should be."""
@@ -117,22 +118,23 @@ class Bot:
         for order_id, (price, qty) in self.orders.items():
             levels[price].append((order_id, qty))
         best = self.best(market)
-        step = max(1, round(market.depth / 5))
-        prices = {best + i * self.away for i in range(4)} | {best + i * step * self.away for i in range(LEVELS)}
+        prices = {best + i * self.away for i in range(15)} | {best + i * market.step * self.away for i in range(LEVELS)}
         prices = {p for p in prices | set(levels) if p > 0}
 
-        def missing(price):
-            there = sum(qty for _, qty in levels[price])
-            in_range = not self.passed(price, market) and (price in prices or there)
-            return (self.wanted(price, market) if in_range else 0) - there
+        def compare(price):
+            wanted = 0 if self.passed(price, market) else self.wanted(price, market)
+            gap = wanted - sum(qty for _, qty in levels[price])
+            return abs(gap) / (wanted + 1), price, wanted, gap
 
-        price, gap = max(((p, missing(p)) for p in [best] + random.sample(sorted(prices), min(5, len(prices)))),
-                         key=lambda g: abs(g[1]) * (3 if g[0] == best else 1))
-        if gap > 0:
-            self.submit(price, min(size(ORDER_QTY), max(1, round(gap * 1.5))))
+        _, price, wanted, gap = max(map(compare, [best] + random.sample(sorted(prices), min(8, len(prices)))))
+        if gap > 0 and len(levels[price]) < ORDERS * 2:
+            self.submit(price, max(1, min(size(wanted / ORDERS), round(gap * 1.2))))
+        elif gap > 0:
+            # Too many small ones: a larger one will take its place
+            self.cancel(min(levels[price], key=lambda o: o[1])[0])
         else:
             order_id, qty = random.choice(levels[price])
-            if qty > -gap * 1.5 and qty > 1:
+            if qty > -gap * 1.2 and qty > 1:
                 self.reduce(order_id, max(1, round(qty + gap)))
             else:
                 self.cancel(order_id)
@@ -194,13 +196,13 @@ class Market:
         return max(0.0, 0.15 * self.price * self.volatility * math.sqrt(self.activity) - 0.5)
 
     @property
-    def depth(self):
-        """How far from the price most of the orders are."""
-        return max(3.0, self.price * 0.002)
+    def step(self):
+        """Between the prices with orders, besides the first ones."""
+        return max(1, round(self.price * 0.0004))
 
     @property
     def round(self):
-        return 5 * 10 ** max(0, math.floor(math.log10(self.depth / 2)))
+        return 5 * 10 ** math.floor(math.log10(self.step))
 
     def move(self, seconds):
         self.heat = drift(self.heat, 240, 0.055, seconds)
