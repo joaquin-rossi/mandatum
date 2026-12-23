@@ -49,8 +49,8 @@
                          th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--top:' + ${p.top}">
                         <dl class="chart-tip">
                             <dt class="chart-tip-title"><time data-show="day minute" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
-                            <dt>Last</dt><dd th:text="${@fmt.number(p.price)}"></dd>
                             <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
+                            <dt>Last</dt><dd th:text="${@fmt.number(p.price)}"></dd>
                             <dt>Trades</dt><dd th:text="${@fmt.number(p.trades)}"></dd>
                         </dl>
                     </div>
@@ -86,9 +86,9 @@
                     <div th:if="${#lists.isEmpty(view.bids)}" class="empty">No bids</div>
                 </div>
                 <div class="levels asks">
-                    <div class="level head"><span>Ask</span><span>Qty</span><span class="total">Total</span></div>
+                    <div class="level head"><span class="total">Total</span><span>Qty</span><span>Ask</span></div>
                     <div class="level" th:each="r : ${view.asks}" th:data-key="${r.price}" th:style="'--bar:' + ${view.bar(r)} + '%'">
-                        <span class="ask" th:text="${@fmt.number(r.price)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span>
+                        <span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="ask" th:text="${@fmt.number(r.price)}"></span>
                     </div>
                     <div th:if="${#lists.isEmpty(view.asks)}" class="empty">No asks</div>
                 </div>
@@ -119,13 +119,13 @@
                         <div class="depth-qtys muted" aria-hidden="true">
                             <span th:each="t : ${c.qtyTicks}" th:style="'bottom:' + ${t.bottom} + '%'" th:text="${t.qty}">100</span>
                         </div>
-                        <!-- Hovering a step shows its level. The same values are in the order book below -->
+                        <!-- Hovering a step shows its level. The same values are in the order book -->
                         <div aria-hidden="true">
                             <div th:each="p : ${c.steps}" class="depth-step" th:classappend="'depth-step-' + ${p.side} + (${p.right} ? ' depth-step-right' : '')"
                                  th:data-key="${p.side} + ${p.price}" th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--depth:' + ${p.height} + '%'">
                                 <dl class="depth-tip chart-tip">
-                                    <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.number(p.price)}"></dd>
                                     <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
+                                    <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.number(p.price)}"></dd>
                                     <dt>Total</dt><dd th:text="${@fmt.number(p.total)}"></dd>
                                 </dl>
                             </div>
@@ -146,14 +146,14 @@
         </div>
         <!-- One row per second, so it can be read however many there are -->
         <table class="data trades">
-            <colgroup><col class="date"><col><col class="wide"><col><col class="count-col"></colgroup>
-            <thead><tr><th>Time</th><th class="num">Price</th><th class="num wide">Range</th><th class="num">Qty</th><th class="num">Trades</th></tr></thead>
+            <colgroup><col class="date"><col><col><col class="wide"><col class="count-col"></colgroup>
+            <thead><tr><th>Time</th><th class="num">Qty</th><th class="num">Price</th><th class="num wide">Range</th><th class="num">Trades</th></tr></thead>
             <tbody>
             <tr th:each="t : ${book.trades}" th:data-key="${t.second}">
                 <td class="time"><time th:replace="~{fragments/layout :: local-time(${t.time})}"></time></td>
+                <td class="num" th:text="${@fmt.number(t.qty)}" th:title="${@fmt.number(t.qty)}"></td>
                 <td class="num" th:text="${@fmt.number(t.price)}" th:title="${t.aggressorSide == 'BUY'} ? 'The buyer was the aggressor' : 'The seller was the aggressor'" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
                 <td class="num wide muted" th:text="${t.low == t.high} ? '–' : ${@fmt.number(t.low)} + ' – ' + ${@fmt.number(t.high)}"></td>
-                <td class="num" th:text="${@fmt.number(t.qty)}" th:title="${@fmt.number(t.qty)}"></td>
                 <td class="num"><a th:if="${t.count == 1}" th:href="@{/market/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a><th:block th:if="${t.count > 1}" th:text="${@fmt.number(t.count)}"></th:block></td>
             </tr>
             </tbody>
@@ -181,11 +181,11 @@
                 <label class="side-buy"><input type="radio" name="side" value="BUY" th:checked="${order?.side != 'SELL'}">Buy</label>
                 <label class="side-sell"><input type="radio" name="side" value="SELL" th:checked="${order?.side == 'SELL'}">Sell</label>
             </fieldset>
-            <label>Price
-                <input type="number" name="price" th:value="${order?.price}" min="1" step="1" required autofocus>
-            </label>
             <label>Quantity
-                <input type="number" name="qty" th:value="${order?.qty}" min="1" step="1" required>
+                <input type="number" name="qty" th:value="${order?.qty}" min="1" step="1" required autofocus>
+            </label>
+            <label>Price
+                <input type="number" name="price" th:value="${order?.price}" min="1" step="1" required>
             </label>
             <p th:if="${orderError}" class="ask" role="alert" th:text="${orderError}">The exchange is not available</p>
             <button type="submit" class="primary">Submit order</button>

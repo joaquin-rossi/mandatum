@@ -202,15 +202,12 @@ td button { height: 28px; padding: 0 10px; }
 .groups a[aria-current] { color: var(--text); border-bottom: 2px solid var(--accent); text-decoration: none; }
 .trades .date { width: 88px; }
 .trades .count-col { width: 72px; }
-.bids { --columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); }
-.asks { --columns: minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1fr); }
 .levels { display: flex; flex-direction: column; }
-.level { position: relative; display: grid; grid-template-columns: var(--columns); height: 28px; align-items: center; font-variant-numeric: tabular-nums; }
+.level { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); height: 28px; align-items: center; font-variant-numeric: tabular-nums; }
 .level span { position: relative; text-align: right; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.level::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: var(--bar, 0); }
-.bids .level::before { right: 0; background: rgba(26, 127, 55, .12); }
-.asks .level::before { left: 0; background: rgba(196, 48, 43, .12); }
-.asks .level span { text-align: left; }
+.level::before { content: ""; position: absolute; right: 0; top: 2px; bottom: 2px; width: var(--bar, 0); }
+.bids .level::before { background: rgba(26, 127, 55, .12); }
+.asks .level::before { background: rgba(196, 48, 43, .12); }
 .level.head { height: 28px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
 .level.head::before { display: none; }
 p.empty { margin: 0; }
@@ -315,8 +312,7 @@ p.empty { margin: 0; }
     /* The cumulative total is already in the chart; without it large quantities fit */
     .level .total { display: none; }
     .level span { padding: 0 4px; }
-    .bids { --columns: minmax(0, 1fr) minmax(0, 1.4fr); }
-    .asks { --columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+    .level { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
 
     .time-axis time:nth-child(even) { display: none; }
 

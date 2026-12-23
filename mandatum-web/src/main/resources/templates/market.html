@@ -34,8 +34,8 @@
                 <th class="num wide">24h volume</th>
                 <th class="num wide">Bid qty</th>
                 <th class="num">Bid</th>
-                <th class="num">Ask</th>
                 <th class="num wide">Ask qty</th>
+                <th class="num">Ask</th>
             </tr>
             </thead>
             <tbody>
@@ -47,8 +47,8 @@
                 <td class="num wide" th:text="${@fmt.number(r.volume)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestBid?.qty)}"></td>
                 <td class="num" data-label="Bid" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.number(s.bestBid?.price)}"></td>
-                <td class="num" data-label="Ask" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestAsk?.qty)}"></td>
+                <td class="num" data-label="Ask" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
             </tr>
             <tr th:if="${#lists.isEmpty(rows)}">
                 <td colspan="9" class="empty">No symbols listed.</td>

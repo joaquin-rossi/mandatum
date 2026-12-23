@@ -12,8 +12,8 @@
     <section class="panel">
         <dl class="facts">
             <div><dt>Time</dt><dd><time data-show="full" th:datetime="${trade.time}" th:text="${@fmt.dateTime(trade.time)}"></time></dd></div>
-            <div><dt>Price</dt><dd th:text="${@fmt.number(trade.fill.price)}" th:classappend="${trade.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Quantity</dt><dd th:text="${@fmt.number(trade.fill.qty)}"></dd></div>
+            <div><dt>Price</dt><dd th:text="${@fmt.number(trade.fill.price)}" th:classappend="${trade.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Aggressor</dt><dd th:text="${trade.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${trade.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div th:if="${user.trader}"><dt>Your orders</dt>
                 <dd><span th:if="${#lists.isEmpty(trade.orderIds)}">–</span>
