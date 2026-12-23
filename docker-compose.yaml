@@ -19,6 +19,7 @@ services:
     build:
       context: .
       dockerfile: mandatum-server/Dockerfile
+    pull_policy: build
     ports:
       - "8080:8080"
     volumes:
@@ -32,6 +33,7 @@ services:
     build:
       context: .
       dockerfile: mandatum-web/Dockerfile
+    pull_policy: build
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/mandatum
       MANDATUM_SERVER_URL: http://server:8080
