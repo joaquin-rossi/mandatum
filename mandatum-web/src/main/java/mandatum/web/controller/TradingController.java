@@ -22,6 +22,7 @@ import mandatum.web.client.MandatumClient;
 import mandatum.web.client.OpenOrder;
 import mandatum.web.client.Position;
 import mandatum.web.view.Format;
+import mandatum.web.view.OpenTotal;
 import mandatum.web.view.Pager;
 
 import lombok.RequiredArgsConstructor;
@@ -64,6 +65,7 @@ public class TradingController {
         var page = Pager.of(openOrders, orders, ORDERS_PAGE, p -> url(p, activity));
         int shown = page.pager().page();
         model.addAttribute("positions", positions);
+        model.addAttribute("openTotals", OpenTotal.of(openOrders));
         model.addAttribute("openCount", (long) openOrders.size());
         model.addAttribute("openOrders", page.items());
         model.addAttribute("ordersPager", page.pager());

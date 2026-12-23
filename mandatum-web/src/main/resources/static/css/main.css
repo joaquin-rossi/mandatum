@@ -52,8 +52,9 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 .last strong { font-size: 16px; }
 .panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 12px; font-size: 13px; }
 .panel-head h2 { margin: 0; }
-.positions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 24px; font-variant-numeric: tabular-nums; }
-.positions h2 { margin: 0; }
+.totals { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 24px; font-variant-numeric: tabular-nums; }
+.totals h2 { margin: 0; }
+.open-totals { padding: 0 8px; margin-bottom: 8px; }
 /* As high with a pager as without it */
 .list-head { align-items: center; min-height: 28px; }
 .pager { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -334,6 +335,7 @@ p.empty { margin: 0; }
 
     /* Each open order is a block: its values with their names, then the actions */
     .orders, .orders tbody { display: block; }
+    .open-totals { padding: 0; }
     .orders colgroup, .orders thead { display: none; }
     /* Each open order in two lines: "#2 SPY Buy", then "25 @ 498"; Cancel beside them */
     .orders tr { position: relative; display: flex; flex-wrap: wrap; column-gap: 6px; padding: 6px 84px 6px 0; border-bottom: 1px solid #eef0f2; }
