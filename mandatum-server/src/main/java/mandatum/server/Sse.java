@@ -26,6 +26,7 @@ public final class Sse<E> implements Consumer<E> {
 
         public <E> SseEmitter open(Authentication authentication, Function<Consumer<E>, EventSubscription> subscribe) {
             var sse = new Sse<E>();
+            sse.open();
             sse.closeWith(subscribe.apply(sse)::disconnect);
             if (authentication instanceof TokenAuthentication t) {
                 // In another thread: ending the response may wait for a slow client
@@ -44,6 +45,15 @@ public final class Sse<E> implements Consumer<E> {
         emitter.onCompletion(this::close);
         emitter.onTimeout(this::close);
         emitter.onError(e -> close());
+    }
+
+    // Otherwise the response starts with the first event, and the client cannot tell it is connected until then
+    private void open() {
+        try {
+            emitter.send(SseEmitter.event().comment("open"));
+        } catch (IOException e) {
+            close();
+        }
     }
 
     @Override
