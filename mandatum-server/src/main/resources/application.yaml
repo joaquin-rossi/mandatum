@@ -9,6 +9,10 @@ spring:
     # Event streams never end by themselves: do not wait long for them when stopping
     timeout-per-shutdown-phase: 2s
 
+logging:
+  # The cause first, and only our own code in the traces. LOGGING_EXCEPTION_CONVERSION_WORD=%wEx shows everything
+  exception-conversion-word: "%rEx{full, java.base/, jdk., sun., jakarta., org.springframework, org.apache, org.sqlite, tools.jackson}"
+
 mandatum:
   # Where the database (mandatum-server.db) is. Relative to the working directory; delete it to start from scratch
   data-dir: data/server
