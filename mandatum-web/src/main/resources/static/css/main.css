@@ -53,15 +53,22 @@ nav a.active { color: var(--text); text-decoration: underline; text-decoration-c
 .columns .panel { margin-bottom: 0; }
 .column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .book { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 800px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 800px) {
+    .columns { grid-template-columns: minmax(0, 1fr); }
+    /* Stacked, the order form goes before the book, which changes size */
+    .columns .column { display: contents; }
+    .order-entry { order: -1; }
+}
 
 /* Fixed layout: columns keep their width when the values change */
 table.data { width: 100%; border-collapse: collapse; table-layout: fixed; }
 table.data .actions { text-align: right; }
-.activity .date { width: 170px; }
+.activity .date { width: 88px; }
 .activity .time { width: 100px; }
-.activity .event { width: 160px; }
+.activity .event { width: 120px; }
 table.data td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Side by side the detail is narrow: it wraps instead of being cut */
+table.activity td { white-space: normal; vertical-align: top; }
 table.data th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 table.data td { padding: 6px 8px; border-bottom: 1px solid #eef0f2; }
 table.data tbody tr:last-child td { border-bottom: 0; }
@@ -229,7 +236,6 @@ td form { margin: 0; }
     .activity .date { width: 96px; }
     .activity .time { width: 76px; }
     .activity .event { width: 96px; }
-    table.activity td { white-space: normal; vertical-align: top; }
 
     /* Each open order is a block: its values with their names, then the actions */
     .orders, .orders tbody { display: block; }

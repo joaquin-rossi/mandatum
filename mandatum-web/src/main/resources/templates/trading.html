@@ -14,58 +14,60 @@
         <form th:replace="~{fragments/layout :: order-form(${symbols}, null, '/trading')}"></form>
     </section>
 
-    <section class="panel" data-live="orders">
-        <h2>Open orders</h2>
-        <table class="data orders">
-            <colgroup>
-                <col style="width: 80px"><col style="width: 120px"><col style="width: 80px"><col style="width: 140px"><col style="width: 140px"><col>
-            </colgroup>
-            <thead>
-            <tr>
-                <th>Order</th>
-                <th>Symbol</th>
-                <th>Side</th>
-                <th class="num">Price</th>
-                <th class="num">Remaining</th>
-                <th></th>
-            </tr>
-            </thead>
-            <tbody>
-            <tr th:each="o : ${openOrders}" th:data-key="${o.orderId}">
-                <td data-label="Order"><a th:href="@{/trading/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
-                <td data-label="Symbol"><a th:href="@{/market/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a></td>
-                <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
-                <td class="num" data-label="Price" th:text="${@fmt.number(o.price)}"></td>
-                <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}"></td>
-                <td class="actions">
-                    <form th:action="@{/trading/orders/{id}/cancel(id=${o.orderId})}" method="post">
-                        <button type="submit" class="danger" th:aria-label="'Cancel order ' + ${o.orderId}">Cancel</button>
-                    </form>
-                </td>
-            </tr>
-            <tr th:if="${#lists.isEmpty(openOrders)}"><td colspan="6" class="empty">No open orders</td></tr>
-            </tbody>
-        </table>
-    </section>
+    <div class="columns">
+        <section class="panel" data-live="orders">
+            <h2>Open orders</h2>
+            <table class="data orders">
+                <colgroup>
+                    <col style="width: 64px"><col><col style="width: 56px"><col><col><col style="width: 84px">
+                </colgroup>
+                <thead>
+                <tr>
+                    <th>Order</th>
+                    <th>Symbol</th>
+                    <th>Side</th>
+                    <th class="num">Price</th>
+                    <th class="num">Remaining</th>
+                    <th></th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="o : ${openOrders}" th:data-key="${o.orderId}">
+                    <td data-label="Order"><a th:href="@{/trading/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
+                    <td data-label="Symbol"><a th:href="@{/market/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a></td>
+                    <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
+                    <td class="num" data-label="Price" th:text="${@fmt.number(o.price)}"></td>
+                    <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}"></td>
+                    <td class="actions">
+                        <form th:action="@{/trading/orders/{id}/cancel(id=${o.orderId})}" method="post">
+                            <button type="submit" class="danger" th:aria-label="'Cancel order ' + ${o.orderId}">Cancel</button>
+                        </form>
+                    </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(openOrders)}"><td colspan="6" class="empty">No open orders</td></tr>
+                </tbody>
+            </table>
+        </section>
 
-    <section class="panel" data-live="activity">
-        <h2>Activity</h2>
-        <table class="data activity">
-            <colgroup><col class="date"><col class="event"><col></colgroup>
-            <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
-            <tbody>
-            <tr th:each="e : ${activity}">
-                <td th:text="${@fmt.when(e.time)}" th:title="${@fmt.dateTime(e.time)}"></td>
-                <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
-                <td><a th:href="@{/trading/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
-                    th:href="@{/market/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
-                    th:href="@{/market/{s}/trades/{id}(s=${e.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
-            </tr>
-            <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>
-            </tbody>
-        </table>
-        <a th:if="${moreActivity}" class="more" th:href="@{/trading(activityLimit=${moreActivity})}">Show more</a>
-    </section>
+        <section class="panel" data-live="activity">
+            <h2>Activity</h2>
+            <table class="data activity">
+                <colgroup><col class="date"><col class="event"><col></colgroup>
+                <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
+                <tbody>
+                <tr th:each="e : ${activity}">
+                    <td th:text="${@fmt.when(e.time)}" th:title="${@fmt.dateTime(e.time)}"></td>
+                    <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
+                    <td><a th:href="@{/trading/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
+                        th:href="@{/market/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
+                        th:href="@{/market/{s}/trades/{id}(s=${e.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>
+                </tbody>
+            </table>
+            <a th:if="${moreActivity}" class="more" th:href="@{/trading(activityLimit=${moreActivity})}">Show more</a>
+        </section>
+    </div>
 </main>
 </body>
 </html>

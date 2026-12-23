@@ -9,6 +9,16 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
+    <section class="panel" th:if="${user.admin}">
+        <h2>Administration</h2>
+        <form th:action="@{/admin/symbols}" method="post" class="inline-form">
+            <label>New symbol
+                <input type="text" name="symbol" maxlength="16" required>
+            </label>
+            <button type="submit">Create symbol</button>
+        </form>
+    </section>
+
     <section class="panel" data-live="market">
         <table class="data market">
             <thead>
@@ -37,16 +47,6 @@
             </tr>
             </tbody>
         </table>
-    </section>
-
-    <section class="panel" th:if="${user.admin}">
-        <h2>Administration</h2>
-        <form th:action="@{/admin/symbols}" method="post" class="inline-form">
-            <label>New symbol
-                <input type="text" name="symbol" maxlength="16" required>
-            </label>
-            <button type="submit">Create symbol</button>
-        </form>
     </section>
 </main>
 </body>

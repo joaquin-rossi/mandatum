@@ -74,7 +74,7 @@
         </section>
 
         <div class="column">
-            <section class="panel" th:if="${user.trader}">
+            <section class="panel order-entry" th:if="${user.trader}">
                 <h2>New order</h2>
                 <form th:replace="~{fragments/layout :: order-form(${symbols}, ${book.symbol}, '/market/' + ${book.symbol})}"></form>
             </section>
