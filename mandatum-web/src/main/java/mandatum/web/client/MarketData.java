@@ -3,12 +3,10 @@ package mandatum.web.client;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -36,26 +34,7 @@ import lombok.RequiredArgsConstructor;
 public class MarketData {
     public record Level(long price, long qty) {}
     public record Trade(long id, Instant time, long price, long qty, String aggressorSide) {}
-    // The trades of one second: in a busy market, one by one they could not be read. The price is the last
-    // one's, and so are the id and the side.
-    public record TradeGroup(long id, Instant time, long price, long low, long high, long qty, long count, String aggressorSide) {
-        static TradeGroup of(Trade t) {
-            return new TradeGroup(t.id(), t.time(), t.price(), t.price(), t.price(), t.qty(), 1, t.aggressorSide());
-        }
-
-        TradeGroup plus(Trade t) {
-            return new TradeGroup(t.id(), time, t.price(), Math.min(low, t.price()), Math.max(high, t.price()), qty + t.qty(), count + 1, t.aggressorSide());
-        }
-
-        // The same for the whole second, unlike the id
-        public long second() {
-            return time.getEpochSecond();
-        }
-    }
     public record Summary(String symbol, Level bestBid, Level bestAsk, Trade lastTrade) {}
-
-    private static final int MAX_TRADE_GROUPS = 20;
-    private static final int LOADED_TRADES = 500;
 
     private final WebProperties properties;
     private final JsonMapper mapper;
@@ -137,8 +116,8 @@ public class MarketData {
         for (var range : ChartRange.values()) {
             book.candles(range, server.candles(token(), book.symbol(), range, range.from(Instant.now())));
         }
-        for (var t : server.trades(token(), book.symbol(), LOADED_TRADES).reversed()) {
-            book.trade(new Trade(t.tradeId(), t.time(), t.fill().price(), t.fill().qty(), t.aggressorSide()));
+        for (var t : server.trades(token(), book.symbol(), 1)) {
+            book.lastTrade(new Trade(t.tradeId(), t.time(), t.fill().price(), t.fill().qty(), t.aggressorSide()));
         }
     }
 
@@ -156,8 +135,6 @@ public class MarketData {
         private final String symbol;
         private final TreeMap<Long, Long> bids = new TreeMap<>(Comparator.reverseOrder());
         private final TreeMap<Long, Long> asks = new TreeMap<>();
-        // Newest first
-        private final Deque<TradeGroup> trades = new ArrayDeque<>();
         private final Map<ChartRange, CandleSeries> candles = new EnumMap<>(ChartRange.class);
         private Trade lastTrade;
 
@@ -188,16 +165,12 @@ public class MarketData {
 
         synchronized void trade(Trade trade) {
             candles.values().forEach(c -> c.add(trade));
-            if (lastTrade != null && trade.id() <= lastTrade.id()) return;
-            lastTrade = trade;
-            var last = trades.peekFirst();
-            if (last != null && last.second() == trade.time().getEpochSecond()) {
-                trades.pollFirst();
-                trades.addFirst(last.plus(trade));
-            } else {
-                trades.addFirst(TradeGroup.of(trade));
-                if (trades.size() > MAX_TRADE_GROUPS) trades.pollLast();
-            }
+            lastTrade(trade);
+        }
+
+        // Not for the candles: the trades between theirs and this one are still to come
+        synchronized void lastTrade(Trade trade) {
+            if (lastTrade == null || trade.id() > lastTrade.id()) lastTrade = trade;
         }
 
         public synchronized List<Level> bids() {
@@ -219,10 +192,6 @@ public class MarketData {
 
         public synchronized Trade lastTrade() {
             return lastTrade;
-        }
-
-        public synchronized List<TradeGroup> trades() {
-            return List.copyOf(trades);
         }
 
         public synchronized Summary summary() {

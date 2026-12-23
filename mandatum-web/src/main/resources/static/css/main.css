@@ -88,10 +88,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 table.data { width: 100%; border-collapse: collapse; table-layout: fixed; }
 table.data .actions { text-align: right; }
 .activity .date { width: 88px; }
-.activity .time { width: 100px; }
 .activity .event { width: 120px; }
 table.data td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-table.data td.time { white-space: normal; }
 /* Side by side the detail is narrow: it wraps instead of being cut */
 table.activity td { white-space: normal; vertical-align: top; }
 table.data th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
@@ -205,8 +203,6 @@ td button { height: 28px; padding: 0 10px; }
 .chart-styles { margin-left: 0; }
 .groups a { margin-left: 8px; padding: 2px 0; }
 .groups a[aria-current] { color: var(--text); border-bottom: 2px solid var(--accent); text-decoration: none; }
-.trades .date { width: 88px; }
-.trades .count-col { width: 72px; }
 .bids { --columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); }
 .asks { --columns: minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1fr); }
 .levels { display: flex; flex-direction: column; }
@@ -337,7 +333,6 @@ p.empty { margin: 0; }
     body:has(.order-actions) .page { padding-bottom: 76px; }
     body:has(.order-actions) .toasts { bottom: 68px; }
     .activity .date { width: 96px; }
-    .activity .time { width: 76px; }
     .activity .event { width: 96px; }
 
     /* Each open order is a block: its values with their names, then the actions */

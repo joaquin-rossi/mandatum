@@ -151,24 +151,6 @@
         </section>
     </div>
 
-    <section class="panel" data-live="trades" th:data-topics="'symbol:' + ${book.symbol}">
-        <h2>Recent trades</h2>
-        <!-- One row per second, so it can be read however many there are -->
-        <table class="data trades">
-            <colgroup><col class="date"><col><col><col class="wide"><col class="count-col"></colgroup>
-            <thead><tr><th>Time</th><th class="num">Qty</th><th class="num">Price</th><th class="num wide">Range</th><th class="num">Trades</th></tr></thead>
-            <tbody>
-            <tr th:each="t : ${book.trades}" th:data-key="${t.second}">
-                <td class="time"><time th:replace="~{fragments/layout :: local-time(${t.time})}"></time></td>
-                <td class="num" th:text="${@fmt.number(t.qty)}" th:title="${@fmt.number(t.qty)}"></td>
-                <td class="num" th:text="${@fmt.number(t.price)}" th:title="${t.aggressorSide == 'BUY'} ? 'The buyer was the aggressor' : 'The seller was the aggressor'" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
-                <td class="num wide muted" th:text="${t.low == t.high} ? '–' : ${@fmt.number(t.low)} + ' – ' + ${@fmt.number(t.high)}"></td>
-                <td class="num"><a th:if="${t.count == 1}" th:href="@{/market/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a><th:block th:if="${t.count > 1}" th:text="${@fmt.number(t.count)}"></th:block></td>
-            </tr>
-            </tbody>
-        </table>
-        <p th:if="${#lists.isEmpty(book.trades)}" class="empty">No trades</p>
-    </section>
     <!-- Beside the prices, to see them while writing the order. Open from the start if it was not accepted -->
     <dialog th:if="${user.trader}" class="order-dialog" aria-labelledby="order-title" th:data-open="${orderError != null}">
         <form th:action="@{/trading/orders}" method="post" class="order-form">
