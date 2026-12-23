@@ -9,21 +9,6 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel">
-        <div class="panel-head">
-            <h2>New order</h2>
-            <!-- trading.js shows the one of the chosen symbol; a click on a price takes it -->
-            <div class="quotes" data-live="quotes" data-topics="market">
-                <div class="quote" th:each="s : ${summaries}" th:data-key="${s.symbol}">
-                    <span>Bid <button type="button" class="link bid" th:disabled="${s.bestBid == null}" th:data-price="${s.bestBid?.price}" th:text="${@fmt.number(s.bestBid?.price)}">498</button></span>
-                    <span>Ask <button type="button" class="link ask" th:disabled="${s.bestAsk == null}" th:data-price="${s.bestAsk?.price}" th:text="${@fmt.number(s.bestAsk?.price)}">502</button></span>
-                    <span>Last <button type="button" class="link" th:disabled="${s.lastTrade == null}" th:data-price="${s.lastTrade?.price}" th:text="${@fmt.number(s.lastTrade?.price)}">500</button></span>
-                </div>
-            </div>
-        </div>
-        <form th:replace="~{fragments/layout :: order-form(${summaries.![symbol]})}"></form>
-    </section>
-
     <!-- On narrow screens, one list at a time -->
     <div class="tabs" role="radiogroup" aria-label="List">
         <label><input type="radio" name="tab" id="tab-orders" th:checked="${!activityFirst}">Open orders <span class="count" data-live="orders-count" data-topics="trader" th:text="${@fmt.number(openCount)}">3</span></label>
@@ -90,6 +75,5 @@
         </section>
     </div>
 </main>
-<script th:src="@{/js/trading.js}"></script>
 </body>
 </html>

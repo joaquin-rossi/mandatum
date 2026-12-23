@@ -51,24 +51,5 @@
     <a th:if="${pager.next}" class="button" data-swap="page" th:href="@{${pager.next}}">Next</a>
     <span th:unless="${pager.next}" class="button disabled">Next</span>
 </nav>
-<form th:fragment="order-form(symbols)" class="order-form" th:action="@{/trading/orders}" method="post">
-    <label>Symbol
-        <select name="symbol" required>
-            <option th:each="s : ${symbols}" th:value="${s}" th:text="${s}" th:selected="${s == order?.symbol}">SPY</option>
-        </select>
-    </label>
-    <fieldset class="side">
-        <legend>Side</legend>
-        <label class="side-buy"><input type="radio" name="side" value="BUY" th:checked="${order?.side != 'SELL'}">Buy</label>
-        <label class="side-sell"><input type="radio" name="side" value="SELL" th:checked="${order?.side == 'SELL'}">Sell</label>
-    </fieldset>
-    <label>Price
-        <input type="number" name="price" th:value="${order?.price}" min="1" step="1" required>
-    </label>
-    <label>Quantity
-        <input type="number" name="qty" th:value="${order?.qty}" min="1" step="1" required>
-    </label>
-    <button type="submit" class="primary" th:disabled="${#lists.isEmpty(symbols)}">Submit order</button>
-</form>
 </body>
 </html>

@@ -19,7 +19,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
-import mandatum.web.client.MarketData;
 import mandatum.web.client.OpenOrder;
 import mandatum.web.view.Format;
 import mandatum.web.view.Pager;
@@ -37,20 +36,19 @@ public class TradingController {
         }
     }
 
-    // What the order form is filled with after submitting
-    public record OrderInput(String symbol, String side, Long price, Long qty) implements Serializable {}
+    // What the order form is filled with when the order was not accepted
+    public record OrderInput(String side, Long price, Long qty) implements Serializable {}
 
     private static final int ORDERS_PAGE = 20, ACTIVITY_PAGE = 20;
 
-    private final MarketData market;
     private final MandatumClient client;
 
     // Also shown when the exchange is down, to say so.
     // activity: where each page after the first one starts, up to the current one. So a page is always the same,
     // whatever happens afterwards, and it is known which one is before it.
     @GetMapping
-    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(required = false) String symbol,
-                   @RequestParam(defaultValue = "1") int orders, @RequestParam(defaultValue = "") List<Long> activity, Model model) {
+    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "1") int orders,
+                   @RequestParam(defaultValue = "") List<Long> activity, Model model) {
         List<OpenOrder> openOrders = List.of();
         var events = new MandatumClient.Activity(List.of(), null);
         String unavailable = null;
@@ -72,8 +70,6 @@ public class TradingController {
             activity.isEmpty() ? null : url(shown, activity.subList(0, activity.size() - 1)),
             events.next() == null ? null : url(shown, Stream.concat(activity.stream(), Stream.of(events.next())).toList())));
         model.addAttribute("activityFirst", !activity.isEmpty());
-        model.addAttribute("summaries", market.summaries());
-        if (symbol != null && !model.containsAttribute("order")) model.addAttribute("order", new OrderInput(symbol, null, null, null));
         model.addAttribute("unavailable", unavailable);
         return "trading";
     }
@@ -88,18 +84,16 @@ public class TradingController {
     @PostMapping("/orders")
     String submit(@AuthenticationPrincipal WebUser user,
                   @RequestParam String symbol, @RequestParam String side,
-                  @RequestParam long price, @RequestParam long qty, RedirectAttributes redirect) {
-        // Keep the symbol and side for the next order; after an error, everything
+                  @RequestParam long price, @RequestParam long qty, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             var result = client.submit(user.getToken(), symbol, side, price, qty);
             redirect.addFlashAttribute("notice", new OrderNotice(false, "", result.orderId(),
                 " submitted: " + Format.side(side) + " " + Format.number(qty) + " " + symbol + " @ " + Format.number(price), result.selfTrades()));
-            redirect.addFlashAttribute("order", new OrderInput(symbol, side, null, null));
         } catch (MandatumClient.RequestFailedException e) {
-            redirect.addFlashAttribute("error", e.getMessage());
-            redirect.addFlashAttribute("order", new OrderInput(symbol, side, price, qty));
+            redirect.addFlashAttribute("orderError", e.getMessage());
+            redirect.addFlashAttribute("order", new OrderInput(side, price, qty));
         }
-        return "redirect:/trading";
+        return "redirect:" + safe(back);
     }
 
     @PostMapping("/orders/{orderId}/cancel")
@@ -128,6 +122,6 @@ public class TradingController {
 
     // Only local paths, to avoid open redirects
     private static String safe(String back) {
-        return back.matches("/[A-Za-z0-9/_.?=-]*") && !back.startsWith("//") ? back : "/trading";
+        return back.matches("/[A-Za-z0-9/_.?=&-]*") && !back.startsWith("//") ? back : "/trading";
     }
 }

@@ -9,7 +9,7 @@
         <div class="last" data-live="last" th:data-topics="'symbol:' + ${book.symbol}" th:with="t=${book.lastTrade}">
             <span class="muted">Last</span> <strong th:text="${@fmt.number(t?.price)}" th:classappend="${t} ? (${t.aggressorSide == 'BUY'} ? 'bid' : 'ask')">502</strong>
         </div>
-        <a th:if="${user.trader}" class="button primary" th:href="@{/trading(symbol=${book.symbol})}">Trade</a>
+        <button th:if="${user.trader}" type="button" class="primary" id="trade" aria-haspopup="dialog">Trade</button>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
@@ -167,6 +167,38 @@
             <p th:if="${#lists.isEmpty(book.trades)}" class="empty">No trades</p>
         </section>
     </div>
+    <!-- Beside the prices, to see them while writing the order. Open from the start if it was not accepted -->
+    <dialog th:if="${user.trader}" class="order-dialog" aria-labelledby="order-title" th:data-open="${orderError != null}">
+        <form th:action="@{/trading/orders}" method="post" class="order-form">
+            <div class="order-title">
+                <h2 id="order-title" th:text="'New order · ' + ${book.symbol}">New order · SPY</h2>
+                <button type="button" class="link" id="close-order">Close</button>
+            </div>
+            <input type="hidden" name="symbol" th:value="${book.symbol}">
+            <div data-live="quote" th:data-topics="'symbol:' + ${book.symbol}" th:with="s=${book.summary}">
+                <input type="hidden" name="back" th:value="@{/market/{s}(s=${book.symbol},range=${chart.range.label},group=${view.group})}">
+                <div class="quote">
+                    <span>Bid <button type="button" class="link bid" title="Use this price" th:disabled="${s.bestBid == null}" th:data-price="${s.bestBid?.price}" th:text="${@fmt.number(s.bestBid?.price)}">498</button></span>
+                    <span>Ask <button type="button" class="link ask" title="Use this price" th:disabled="${s.bestAsk == null}" th:data-price="${s.bestAsk?.price}" th:text="${@fmt.number(s.bestAsk?.price)}">502</button></span>
+                    <span>Last <button type="button" class="link" title="Use this price" th:disabled="${s.lastTrade == null}" th:data-price="${s.lastTrade?.price}" th:text="${@fmt.number(s.lastTrade?.price)}">500</button></span>
+                </div>
+            </div>
+            <fieldset class="side">
+                <legend>Side</legend>
+                <label class="side-buy"><input type="radio" name="side" value="BUY" th:checked="${order?.side != 'SELL'}">Buy</label>
+                <label class="side-sell"><input type="radio" name="side" value="SELL" th:checked="${order?.side == 'SELL'}">Sell</label>
+            </fieldset>
+            <label>Price
+                <input type="number" name="price" th:value="${order?.price}" min="1" step="1" required autofocus>
+            </label>
+            <label>Quantity
+                <input type="number" name="qty" th:value="${order?.qty}" min="1" step="1" required>
+            </label>
+            <p th:if="${orderError}" class="ask" role="alert" th:text="${orderError}">The exchange is not available</p>
+            <button type="submit" class="primary">Submit order</button>
+        </form>
+    </dialog>
 </main>
+<script th:if="${user.trader}" th:src="@{/js/order.js}"></script>
 </body>
 </html>

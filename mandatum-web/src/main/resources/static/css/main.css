@@ -47,7 +47,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 
 .page { max-width: 1100px; margin: 0 auto; padding: 20px; }
 .page-title { display: flex; align-items: center; gap: 16px; min-height: 32px; margin-bottom: 16px; }
-.page-title .button { margin-left: auto; }
+.page-title button { margin-left: auto; }
 .last { font-variant-numeric: tabular-nums; }
 .last strong { font-size: 16px; }
 .panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 12px; font-size: 13px; }
@@ -102,17 +102,12 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .empty { color: var(--muted); text-align: center; padding: 16px 8px; }
 
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-input, select {
+input {
     font: inherit; font-size: 14px; color: var(--text);
     height: 32px; padding: 0 8px;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
 }
-/* Same look in every browser, with our own arrow */
-select {
-    appearance: none; padding-right: 26px; min-width: 76px;
-    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23656d76' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center;
-}
-input:focus, select:focus { outline: 2px solid rgba(31, 95, 191, .25); border-color: var(--accent); }
+input:focus { outline: 2px solid rgba(31, 95, 191, .25); border-color: var(--accent); }
 button, .button {
     font: inherit; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer;
@@ -131,8 +126,16 @@ a:focus-visible, button:focus-visible, .button:focus-visible, label:has(> input[
 /* Shown by their label */
 input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; padding: 0; margin: 0; }
 
-.order-form, .inline-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 0; }
-.order-form input[type="number"] { width: 120px; }
+.inline-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 0; }
+/* Below its button, at the right: the prices and the book are still in sight */
+.order-dialog { width: 300px; margin: 104px max(20px, calc((100vw - 1100px) / 2 + 20px)) auto auto; padding: 0; color: var(--text);
+                background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
+.order-dialog::backdrop { background: rgba(31, 35, 40, .12); }
+.order-form { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; }
+.order-form p { margin: 0; }
+.order-form .primary { justify-content: center; }
+.order-title { display: flex; justify-content: space-between; align-items: baseline; }
+.order-title h2 { margin: 0; }
 .side { display: flex; margin: 0; padding: 0; border: 0; }
 .side legend { padding: 0; margin-bottom: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .side label { flex: 1; align-items: center; justify-content: center; min-width: 56px; height: 32px; font-size: 14px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
@@ -140,7 +143,7 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 .side-sell { border-radius: 0 var(--radius) var(--radius) 0; }
 .side-buy:has(:checked) { background: var(--bid); border-color: var(--bid); color: #fff; }
 .side-sell:has(:checked) { background: var(--ask); border-color: var(--ask); color: #fff; }
-.quote { display: none; gap: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.quote { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .row-form { display: flex; gap: 6px; margin: 0; }
 .row-form input { width: 96px; }
 td form { margin: 0; }
@@ -305,16 +308,13 @@ p.empty { margin: 0; }
     .panel { padding: 12px; }
     .page-title { flex-wrap: wrap; gap: 8px 12px; }
     /* Smaller, and iOS zooms in when typing */
-    input, select { font-size: 16px; }
+    input { font-size: 16px; }
     td button { height: 36px; }
     .pager .button { height: 36px; }
-    .quote { gap: 12px; }
     .toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
     .wide { display: none; }
 
-    .order-form { display: grid; grid-template-columns: 1fr 1fr; }
-    .order-form input[type="number"], .order-form select { width: 100%; }
-    .order-form button { grid-column: 1 / -1; justify-content: center; }
+    .order-dialog { width: auto; max-width: none; margin: 104px 12px auto; }
 
     /* The cumulative total is already in the chart; without it large quantities fit */
     .level .total { display: none; }

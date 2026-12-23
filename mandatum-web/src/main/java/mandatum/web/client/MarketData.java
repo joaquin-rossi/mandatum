@@ -89,10 +89,6 @@ public class MarketData {
         return down.isEmpty() ? null : "No market data from the exchange";
     }
 
-    public List<Summary> summaries() {
-        return books.values().stream().map(SymbolBook::summary).toList();
-    }
-
     public Collection<SymbolBook> books() {
         return Collections.unmodifiableCollection(books.values());
     }
