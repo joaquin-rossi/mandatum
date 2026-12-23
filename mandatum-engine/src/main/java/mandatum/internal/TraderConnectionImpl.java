@@ -8,6 +8,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 import mandatum.Order;
+import mandatum.SubmitResult;
 import mandatum.TraderConnection;
 import mandatum.TraderEvent;
 import mandatum.EventSubscription;
@@ -69,7 +70,7 @@ class TraderConnectionImpl implements TraderConnection {
     }
 
     @Override
-    public long submit(String symbol, Order order) {
+    public SubmitResult submit(String symbol, Order order) {
         checkOpen();
         return exchange.submit(participant, symbol, order);
     }

@@ -11,7 +11,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import mandatum.web.client.MandatumClient;
-import mandatum.web.client.TraderSessions;
 
 import lombok.RequiredArgsConstructor;
 
@@ -21,7 +20,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class WebSessions implements HandlerInterceptor, LogoutHandler {
     private final MandatumClient server;
-    private final TraderSessions traders;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
@@ -37,18 +35,16 @@ public class WebSessions implements HandlerInterceptor, LogoutHandler {
     // Spring Security invalidates the session afterwards
     @Override
     public void logout(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
-        if (authentication != null && authentication.getPrincipal() instanceof WebUser user) release(request, user);
+        if (authentication != null && authentication.getPrincipal() instanceof WebUser user) revoke(user);
     }
 
     public void end(HttpServletRequest request, WebUser user) {
-        release(request, user);
+        revoke(user);
         var session = request.getSession(false);
         if (session != null) session.invalidate();
     }
 
-    private void release(HttpServletRequest request, WebUser user) {
-        var session = request.getSession(false);
-        if (session != null) traders.webSessionEnded(user, session.getId());
+    private void revoke(WebUser user) {
         if (user.isExpired()) return;
         try {
             server.revoke(user.getToken());

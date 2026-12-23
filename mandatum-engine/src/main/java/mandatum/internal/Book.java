@@ -23,6 +23,8 @@ import lombok.RequiredArgsConstructor;
 class Book {
     // The operation is done in the book, but it must not be confirmed until it is recorded
     record Result(boolean ok, CompletableFuture<Void> recorded) {}
+    // selfTrades: the owner's older orders that were canceled
+    record Submission(List<Long> selfTrades, CompletableFuture<Void> recorded) {}
 
     private final String symbol;
     private final LongSupplier tradeIds;
@@ -33,7 +35,7 @@ class Book {
     private final TreeMap<Long, BookLevel> asks = new TreeMap<>();
     private final Map<Long, BookOrder> orders = new HashMap<>();
 
-    public synchronized Result submit(String owner, long orderId, Order order) {
+    public synchronized Submission submit(String owner, long orderId, Order order) {
         var side = order.side();
         var price = order.limit().price();
         var qty = order.limit().qty();
@@ -42,6 +44,7 @@ class Book {
         var opposite = sideOf(oppositeSide);
         var events = new ArrayList<BookEvent>();
         events.add(new BookEvent.Submitted(symbol, owner, orderId, order));
+        var selfTrades = new ArrayList<Long>();
         var touchedPrices = new LinkedHashSet<Long>();
 
         // 1. Match while there is quantity left and the price crosses. A participant never trades with
@@ -59,6 +62,7 @@ class Book {
             touchedPrices.add(bestPrice);
             if (bookOrder.getOwner().equals(owner)) {
                 remove(bookOrder);
+                selfTrades.add(bookOrder.getOrderId());
                 events.add(new BookEvent.Canceled(symbol, owner, bookOrder.getOrderId(), bookOrder.getRemaining(), CancelReason.SELF_TRADE));
                 continue;
             }
@@ -96,7 +100,7 @@ class Book {
         if (rested != null) {
             events.add(levelChanged(side, price));
         }
-        return new Result(true, listener.apply(events));
+        return new Submission(selfTrades, listener.apply(events));
     }
 
     public synchronized Result cancel(String owner, long orderId) {

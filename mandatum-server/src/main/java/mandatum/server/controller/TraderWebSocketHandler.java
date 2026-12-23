@@ -58,14 +58,8 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
     private final Tokens tokens;
 
     @Override
-    public void afterConnectionEstablished(WebSocketSession session) throws IOException {
-        TraderConnection connection;
-        try {
-            connection = exchange.connectTrader(session.getPrincipal().getName());
-        } catch (IllegalArgumentException e) {
-            session.close(CloseStatus.POLICY_VIOLATION.withReason(e.getMessage()));
-            return;
-        }
+    public void afterConnectionEstablished(WebSocketSession session) {
+        var connection = exchange.connectTrader(session.getPrincipal().getName());
 
         // Events and results share it, so an operation's events arrive before its result
         var out = new Outbox<Object>(message -> send(session, message), () -> close(session, "Client gone or too slow"));
@@ -98,7 +92,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
             switch (command) {
                 case Submit s -> {
                     var order = new Order(s.side(), new PriceQty(s.price(), s.qty()));
-                    out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order)));
+                    out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order).orderId()));
                 }
                 case Cancel c -> out.add(new CancelResult(c.requestId(), connection.cancel(c.symbol(), c.orderId())));
                 case Reduce r -> out.add(new ReduceResult(r.requestId(), connection.reduce(r.symbol(), r.orderId(), r.qty())));

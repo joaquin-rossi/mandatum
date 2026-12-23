@@ -38,8 +38,8 @@ class ExchangeTest {
         alice.subscribe(toAlice::add);
         bob.subscribe(toBob::add);
 
-        long sell = alice.submit("SPY", order(SELL, 100, 5));
-        long buy = bob.submit("SPY", order(BUY, 100, 2));
+        long sell = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+        long buy = bob.submit("SPY", order(BUY, 100, 2)).orderId();
 
         assertEquals(List.of(
             new TraderEvent.Submitted("SPY", sell, order(SELL, 100, 5)),
@@ -51,14 +51,14 @@ class ExchangeTest {
 
     @Test
     void theTraderIsToldAboutASelfTrade() {
-        long old = alice.submit("SPY", order(SELL, 100, 5));
+        long old = alice.submit("SPY", order(SELL, 100, 5)).orderId();
         var events = new ArrayList<TraderEvent>();
         var trades = new ArrayList<SymbolEvent>();
         alice.subscribe(events::add);
         events.clear();
         exchange.subscribeSymbol("SPY", SymbolEvent.Trade.class, trades::add);
 
-        long id = alice.submit("SPY", order(BUY, 100, 5));
+        long id = alice.submit("SPY", order(BUY, 100, 5)).orderId();
 
         assertEquals(List.of(
             new TraderEvent.Submitted("SPY", id, order(BUY, 100, 5)),
@@ -71,7 +71,7 @@ class ExchangeTest {
         var events = new ArrayList<TraderEvent>();
         alice.subscribe(events::add);
 
-        long id = alice.submit("XXX", order(BUY, 1, 1));
+        long id = alice.submit("XXX", order(BUY, 1, 1)).orderId();
         assertFalse(alice.cancel("XXX", id));
         assertFalse(alice.reduce("XXX", id, 1));
 
@@ -83,15 +83,16 @@ class ExchangeTest {
 
     @Test
     void symbolsAreUnique() {
-        assertThrows(IllegalArgumentException.class, () -> exchange.admin().createSymbol("SPY"));
-        assertThrows(IllegalArgumentException.class, () -> exchange.subscribeSymbol("XXX", e -> {}));
+        assertEquals(List.of("SPY"), exchange.symbols());
+        assertThrows(SymbolExistsException.class, () -> exchange.admin().createSymbol("SPY"));
+        assertThrows(UnknownSymbolException.class, () -> exchange.subscribeSymbol("XXX", e -> {}));
     }
 
     @Test
     void subscribingLateSendsTheOpenOrdersOfEverySymbol() {
         exchange.admin().createSymbol("QQQ");
-        long a = alice.submit("SPY", order(SELL, 100, 5));
-        long b = alice.submit("QQQ", order(BUY, 50, 1));
+        long a = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+        long b = alice.submit("QQQ", order(BUY, 50, 1)).orderId();
         bob.submit("SPY", order(BUY, 100, 2));
         bob.submit("SPY", order(BUY, 90, 2));
 
@@ -121,7 +122,7 @@ class ExchangeTest {
 
     @Test
     void theMarketSeesExecutionsApartFromCancels() {
-        long sell = alice.submit("SPY", order(SELL, 100, 5));
+        long sell = alice.submit("SPY", order(SELL, 100, 5)).orderId();
         var events = new ArrayList<SymbolEvent>();
         exchange.subscribeSymbol("SPY", Set.of(SymbolEvent.OrderExecuted.class, SymbolEvent.OrderDeleted.class), events::add);
 
@@ -169,16 +170,41 @@ class ExchangeTest {
     }
 
     @Test
-    void oneConnectionPerParticipantAtATime() {
-        long id = alice.submit("SPY", order(BUY, 1, 1));
-        assertThrows(IllegalArgumentException.class, () -> exchange.connectTrader("alice"));
-
+    void aClosedConnectionKeepsItsOrders() {
+        long id = alice.submit("SPY", order(BUY, 1, 1)).orderId();
         alice.close();
-        assertThrows(IllegalStateException.class, () -> alice.cancel("SPY", id));
 
-        // The orders are kept
+        assertThrows(IllegalStateException.class, () -> alice.cancel("SPY", id));
         try (var again = exchange.connectTrader("alice")) {
             assertTrue(again.cancel("SPY", id));
         }
+    }
+
+    @Test
+    void connectionsOfTheSameParticipantShareOrdersAndEvents() {
+        var second = exchange.connectTrader("alice");
+        var toFirst = new ArrayList<TraderEvent>();
+        var toSecond = new ArrayList<TraderEvent>();
+        alice.subscribe(toFirst::add);
+        second.subscribe(toSecond::add);
+
+        long id = alice.submit("SPY", order(BUY, 1, 2)).orderId();
+        assertTrue(second.reduce("SPY", id, 1));
+        assertEquals(2, toFirst.size());
+        assertEquals(toFirst, toSecond);
+
+        // Closing one does not affect the other
+        second.close();
+        assertTrue(alice.cancel("SPY", id));
+        assertEquals(3, toFirst.size());
+        assertEquals(2, toSecond.size());
+    }
+
+    @Test
+    void submitTellsWhatHappened() {
+        long old = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+
+        assertEquals(new SubmitResult(old + 1, null, List.of(old)), alice.submit("SPY", order(BUY, 100, 5)));
+        assertEquals(new SubmitResult(old + 2, RejectReason.UNKNOWN_SYMBOL, List.of()), alice.submit("XXX", order(BUY, 100, 5)));
     }
 }

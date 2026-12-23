@@ -8,6 +8,7 @@ import java.util.Optional;
 import mandatum.Order;
 import mandatum.OrderDetails;
 import mandatum.OrderDetails.Status;
+import mandatum.PriceQty;
 import mandatum.TraderEvent;
 
 import lombok.AccessLevel;
@@ -60,6 +61,11 @@ final class OrderHistory {
             case TraderEvent.Rejected e -> status = Status.REJECTED;
             default -> {}
         }
+    }
+
+    synchronized Optional<TraderEvent.Open> open() {
+        if (status != Status.OPEN) return Optional.empty();
+        return Optional.of(new TraderEvent.Open(symbol, orderId, order.side(), new PriceQty(order.limit().price(), remaining)));
     }
 
     synchronized OrderDetails details() {

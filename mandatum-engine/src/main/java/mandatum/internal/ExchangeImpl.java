@@ -19,7 +19,10 @@ import mandatum.Order;
 import mandatum.TraderConnection;
 import mandatum.RejectReason;
 import mandatum.EventSubscription;
+import mandatum.SubmitResult;
 import mandatum.SymbolEvent;
+import mandatum.SymbolExistsException;
+import mandatum.UnknownSymbolException;
 
 class ExchangeImpl implements Exchange {
     private final Map<String, Book> symbols = new LinkedHashMap<>();
@@ -95,7 +98,7 @@ class ExchangeImpl implements Exchange {
     synchronized
     private CompletableFuture<Void> addSymbol(String symbol) {
         if (symbols.containsKey(symbol)) {
-            throw new IllegalArgumentException("Symbol already exists: " + symbol);
+            throw new SymbolExistsException(symbol);
         }
 
         addBook(symbol);
@@ -105,12 +108,14 @@ class ExchangeImpl implements Exchange {
 
     @Override
     synchronized
+    public List<String> symbols() {
+        return List.copyOf(symbols.keySet());
+    }
+
+    @Override
+    synchronized
     public TraderConnection connectTrader(String participant) {
         Objects.requireNonNull(participant, "participant");
-        if (traderView.contains(participant)) {
-            throw new IllegalArgumentException("Participant already connected: " + participant);
-        }
-
         var connection = new TraderConnectionImpl(this, participant);
         traderView.add(connection);
         dispatcher.publish(new ExchangeUpdate.Connected(participant));
@@ -150,16 +155,19 @@ class ExchangeImpl implements Exchange {
         return subscribing.subscription();
     }
 
-    long submit(String participant, String symbol, Order order) {
+    SubmitResult submit(String participant, String symbol, Order order) {
         Objects.requireNonNull(symbol, "symbol");
         Objects.requireNonNull(order, "order");
         journal.check();
         long orderId = nextOrderId.getAndIncrement();
         var book = findBook(symbol);
-        await(book == null
-            ? publish(List.of(new BookEvent.Rejected(symbol, participant, orderId, order, RejectReason.UNKNOWN_SYMBOL)))
-            : book.submit(participant, orderId, order).recorded());
-        return orderId;
+        if (book == null) {
+            await(publish(List.of(new BookEvent.Rejected(symbol, participant, orderId, order, RejectReason.UNKNOWN_SYMBOL))));
+            return new SubmitResult(orderId, RejectReason.UNKNOWN_SYMBOL, List.of());
+        }
+        var submission = book.submit(participant, orderId, order);
+        await(submission.recorded());
+        return new SubmitResult(orderId, null, List.copyOf(submission.selfTrades()));
     }
 
     boolean cancel(String participant, String symbol, long orderId) {
@@ -201,7 +209,7 @@ class ExchangeImpl implements Exchange {
     Book getBook(String symbol) {
         var book = findBook(symbol);
         if (book == null) {
-            throw new IllegalArgumentException("Symbol does not exist: " + symbol);
+            throw new UnknownSymbolException(symbol);
         }
         return book;
     }

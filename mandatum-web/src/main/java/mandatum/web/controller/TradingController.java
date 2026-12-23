@@ -2,7 +2,6 @@ package mandatum.web.controller;
 
 import java.io.Serializable;
 import java.util.List;
-import java.util.function.Supplier;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -14,14 +13,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import jakarta.servlet.http.HttpSession;
-
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
 import mandatum.web.client.MarketData;
+import mandatum.web.client.OpenOrder;
 import mandatum.web.client.TraderEventLine;
-import mandatum.web.client.TraderSession;
-import mandatum.web.client.TraderSessions;
 import mandatum.web.view.Format;
 
 import lombok.RequiredArgsConstructor;
@@ -41,82 +37,68 @@ public class TradingController {
     // What the order form is filled with after submitting
     public record OrderInput(String symbol, String side, Long price, Long qty) implements Serializable {}
 
-    private final TraderSessions sessions;
     private final MarketData market;
     private final MandatumClient client;
 
+    // Also shown when the exchange is down, to say so
     @GetMapping
-    String trading(@AuthenticationPrincipal WebUser user, HttpSession http, Model model) {
-        var session = sessions.of(user, http.getId());
-        model.addAttribute("trader", session);
-        model.addAttribute("activity", activity(user));
+    String trading(@AuthenticationPrincipal WebUser user, Model model) {
+        List<OpenOrder> openOrders = List.of();
+        List<TraderEventLine> activity = List.of();
+        String unavailable = null;
+        try {
+            openOrders = client.openOrders(user.getToken());
+            activity = client.activity(user.getToken());
+        } catch (MandatumClient.RequestFailedException e) {
+            unavailable = e.getMessage();
+        }
+        model.addAttribute("openOrders", openOrders);
+        model.addAttribute("activity", activity);
+        model.addAttribute("unavailable", unavailable);
         model.addAttribute("symbols", market.symbols());
         return "trading";
     }
 
-    // The page is also shown when the exchange is down, to say so
-    private List<TraderEventLine> activity(WebUser user) {
-        try {
-            return client.activity(user.getToken());
-        } catch (MandatumClient.RequestFailedException e) {
-            return List.of();
-        }
-    }
-
     @PostMapping("/orders")
-    String submit(@AuthenticationPrincipal WebUser user, HttpSession http,
+    String submit(@AuthenticationPrincipal WebUser user,
                   @RequestParam String symbol, @RequestParam String side,
                   @RequestParam long price, @RequestParam long qty,
                   @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
-        var accepted = run(redirect, () -> {
-            var outcome = sessions.of(user, http.getId()).submit(symbol, side, price, qty);
-            var orderId = outcome.result().get("orderId").asLong();
-            return outcome.rejection()
-                .map(r -> new OrderNotice(true, "", orderId, " rejected: " + Format.reason(r.get("reason").asString())))
-                .orElseGet(() -> new OrderNotice(false, "", orderId, " submitted: " + Format.side(side) + " " + Format.number(qty)
-                    + " " + symbol + " @ " + Format.number(price), outcome.selfTrades()));
-        });
         // Keep the symbol and side for the next order; after an error, everything
-        redirect.addFlashAttribute("order", new OrderInput(symbol, side, accepted ? null : price, accepted ? null : qty));
-        return "redirect:" + safe(back);
-    }
-
-    @PostMapping("/orders/{symbol}/{orderId}/cancel")
-    String cancel(@AuthenticationPrincipal WebUser user, HttpSession http,
-                  @PathVariable String symbol, @PathVariable long orderId,
-                  @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
-        run(redirect, () -> {
-            var outcome = sessions.of(user, http.getId()).cancel(symbol, orderId);
-            return outcome.rejection()
-                .map(r -> new OrderNotice(true, "Cancel of ", orderId, " rejected: " + Format.reason(r.get("reason").asString())))
-                .orElseGet(() -> new OrderNotice(false, "", orderId, " canceled"));
-        });
-        return "redirect:" + safe(back);
-    }
-
-    @PostMapping("/orders/{symbol}/{orderId}/reduce")
-    String reduce(@AuthenticationPrincipal WebUser user, HttpSession http,
-                  @PathVariable String symbol, @PathVariable long orderId, @RequestParam long qty,
-                  @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
-        run(redirect, () -> {
-            var outcome = sessions.of(user, http.getId()).reduce(symbol, orderId, qty);
-            return outcome.rejection()
-                .map(r -> new OrderNotice(true, "Reduce of ", orderId, " rejected: " + Format.reason(r.get("reason").asString())))
-                .orElseGet(() -> new OrderNotice(false, "", orderId, " reduced to " + Format.number(qty)));
-        });
-        return "redirect:" + safe(back);
-    }
-
-    // Whether the exchange accepted it
-    private static boolean run(RedirectAttributes redirect, Supplier<OrderNotice> action) {
         try {
-            var notice = action.get();
-            redirect.addFlashAttribute("notice", notice);
-            return !notice.error();
-        } catch (TraderSession.CommandFailedException e) {
+            var result = client.submit(user.getToken(), symbol, side, price, qty);
+            redirect.addFlashAttribute("notice", new OrderNotice(false, "", result.orderId(),
+                " submitted: " + Format.side(side) + " " + Format.number(qty) + " " + symbol + " @ " + Format.number(price), result.selfTrades()));
+            redirect.addFlashAttribute("order", new OrderInput(symbol, side, null, null));
+        } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("error", e.getMessage());
-            return false;
+            redirect.addFlashAttribute("order", new OrderInput(symbol, side, price, qty));
         }
+        return "redirect:" + safe(back);
+    }
+
+    @PostMapping("/orders/{orderId}/cancel")
+    String cancel(@AuthenticationPrincipal WebUser user, @PathVariable long orderId,
+                  @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+        try {
+            client.cancel(user.getToken(), orderId);
+            redirect.addFlashAttribute("notice", new OrderNotice(false, "", orderId, " canceled"));
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("notice", new OrderNotice(true, "", orderId, " not canceled. " + e.getMessage()));
+        }
+        return "redirect:" + safe(back);
+    }
+
+    @PostMapping("/orders/{orderId}/reduce")
+    String reduce(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, @RequestParam long qty,
+                  @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+        try {
+            client.reduce(user.getToken(), orderId, qty);
+            redirect.addFlashAttribute("notice", new OrderNotice(false, "", orderId, " reduced to " + Format.number(qty)));
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("notice", new OrderNotice(true, "", orderId, " not reduced. " + e.getMessage()));
+        }
+        return "redirect:" + safe(back);
     }
 
     // Only local paths, to avoid open redirects

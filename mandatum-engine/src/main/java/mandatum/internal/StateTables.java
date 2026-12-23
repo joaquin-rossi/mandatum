@@ -2,6 +2,7 @@ package mandatum.internal;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 
@@ -28,6 +29,7 @@ class StateTables {
             price INTEGER NOT NULL,
             remaining INTEGER NOT NULL
         )""",
+        "CREATE INDEX IF NOT EXISTS open_order_participant ON open_order (participant, order_id)",
         // A single row
         """
         CREATE TABLE IF NOT EXISTS next_id (
@@ -121,6 +123,11 @@ class StateTables {
         if (rows != 1) throw new SQLException("Inconsistent state: " + rows + " rows changed instead of 1");
     }
 
+    static BookEvent.Rested order(ResultSet row) throws SQLException {
+        return new BookEvent.Rested(row.getString("symbol"), row.getString("participant"), row.getLong("order_id"),
+            Side.valueOf(row.getString("side")), new PriceQty(row.getLong("price"), row.getLong("remaining")));
+    }
+
     Journal.State read(Connection connection) throws SQLException {
         var symbols = new ArrayList<String>();
         var orders = new ArrayList<BookEvent.Rested>();
@@ -129,10 +136,7 @@ class StateTables {
                 while (row.next()) symbols.add(row.getString("name"));
             }
             try (var row = statement.executeQuery("SELECT * FROM open_order ORDER BY position")) {
-                while (row.next()) {
-                    orders.add(new BookEvent.Rested(row.getString("symbol"), row.getString("participant"), row.getLong("order_id"),
-                        Side.valueOf(row.getString("side")), new PriceQty(row.getLong("price"), row.getLong("remaining"))));
-                }
+                while (row.next()) orders.add(order(row));
             }
         }
         return new Journal.State(symbols, orders, nextOrderId, nextTradeId);

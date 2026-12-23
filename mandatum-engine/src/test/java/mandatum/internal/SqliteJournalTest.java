@@ -81,7 +81,7 @@ class SqliteJournalTest {
             switch (random.nextInt(10)) {
                 case 0, 1 -> trader.cancel(symbol, id);
                 case 2, 3 -> trader.reduce(symbol, id, random.nextInt(10));
-                default -> lastId = trader.submit(symbol, order(random.nextBoolean() ? BUY : SELL, 95 + random.nextInt(10), 1 + random.nextInt(20)));
+                default -> lastId = trader.submit(symbol, order(random.nextBoolean() ? BUY : SELL, 95 + random.nextInt(10), 1 + random.nextInt(20))).orderId();
             }
         }
         connections.forEach(TraderConnection::close);
@@ -134,10 +134,10 @@ class SqliteJournalTest {
             bob.submit("SPY", order(BUY, 100, 1));
             // Not an id that was given
             alice.cancel("SPY", 1_000);
-            rejected = alice.submit("XXX", order(SELL, 100, 1));
+            rejected = alice.submit("XXX", order(SELL, 100, 1)).orderId();
         }
         try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice"); var bob = exchange.connectTrader("bob")) {
-            assertEquals(rejected + 1, alice.submit("SPY", order(SELL, 100, 1)));
+            assertEquals(rejected + 1, alice.submit("SPY", order(SELL, 100, 1)).orderId());
             bob.submit("SPY", order(BUY, 100, 1));
             assertTrue(exchange.history().trade("alice", 1).isPresent());
         }
@@ -203,7 +203,7 @@ class SqliteJournalTest {
                 tasks.add(() -> {
                     try (var trader = exchange.connectTrader(name)) {
                         for (int i = 0; i < 50; i++) {
-                            long id = trader.submit("SPY", order(random.nextBoolean() ? BUY : SELL, 98 + random.nextInt(5), 1 + random.nextInt(9)));
+                            long id = trader.submit("SPY", order(random.nextBoolean() ? BUY : SELL, 98 + random.nextInt(5), 1 + random.nextInt(9))).orderId();
                             if (random.nextInt(4) == 0) trader.cancel("SPY", id);
                         }
                     }
@@ -255,7 +255,7 @@ class SqliteJournalTest {
             assertEquals(books, books(exchange));
             assertTrue(exchange.history().events("alice", 1_000).stream()
                 .anyMatch(c -> c.event() instanceof TraderEvent.Canceled e && e.reason() == CancelReason.REQUESTED));
-            assertEquals(lastOrderId + 1, alice.submit("SPY", order(SELL, 100, 1)));
+            assertEquals(lastOrderId + 1, alice.submit("SPY", order(SELL, 100, 1)).orderId());
         }
         assertEquals(2, query("PRAGMA user_version"));
     }

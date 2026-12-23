@@ -2,6 +2,7 @@ package mandatum.internal;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,6 +59,15 @@ class MemoryHistory implements ExchangeHistory {
         return Optional.ofNullable(orders.get(orderId))
             .filter(o -> o.belongsTo(participant))
             .map(OrderHistory::details);
+    }
+
+    @Override
+    public List<TraderEvent.Open> openOrders(String participant) {
+        return orders.values().stream()
+            .filter(o -> o.belongsTo(participant))
+            .flatMap(o -> o.open().stream())
+            .sorted(Comparator.comparingLong(TraderEvent.Open::orderId))
+            .toList();
     }
 
     @Override

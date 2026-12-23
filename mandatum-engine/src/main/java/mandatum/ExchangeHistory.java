@@ -8,6 +8,9 @@ public interface ExchangeHistory {
     // Empty when the order does not exist or belongs to another participant
     Optional<OrderDetails> order(String participant, long orderId);
 
+    // The participant's orders on the books, with their remaining qty, oldest first
+    List<TraderEvent.Open> openOrders(String participant);
+
     // Trades are public, but only the participant's own orders are included
     Optional<TradeDetails> trade(String participant, long tradeId);
 

@@ -14,7 +14,7 @@ import mandatum.TraderEvent;
 
 import lombok.RequiredArgsConstructor;
 
-// Looks the history up in the event table each time, so it takes no memory. Every query uses an index.
+// Looks everything up in the database each time, so it takes no memory. Every query uses an index.
 @RequiredArgsConstructor
 class SqliteHistory implements ExchangeHistory, AutoCloseable {
     private interface Reader<T> {
@@ -54,6 +54,18 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
             }
             return Optional.ofNullable(history).map(OrderHistory::details);
         }, orderId, participant, orderId, participant);
+    }
+
+    @Override
+    public List<TraderEvent.Open> openOrders(String participant) {
+        return query("SELECT * FROM open_order WHERE participant = ? ORDER BY order_id", rows -> {
+            var open = new ArrayList<TraderEvent.Open>();
+            while (rows.next()) {
+                var o = StateTables.order(rows);
+                open.add(new TraderEvent.Open(o.symbol(), o.orderId(), o.side(), o.order()));
+            }
+            return open;
+        }, participant);
     }
 
     @Override

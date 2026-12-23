@@ -69,7 +69,7 @@ abstract class ExchangeHistoryTest {
 
     @Test
     void anOrderKeepsEverythingThatHappenedToIt() {
-        long id = alice.submit("SPY", order(SELL, 100, 10));
+        long id = alice.submit("SPY", order(SELL, 100, 10)).orderId();
         bob.submit("SPY", order(BUY, 100, 3));
         alice.reduce("SPY", id, 5);
         alice.reduce("SPY", id, 99);
@@ -89,9 +89,9 @@ abstract class ExchangeHistoryTest {
 
     @Test
     void orderStatuses() {
-        long open = alice.submit("SPY", order(SELL, 100, 10));
-        long filled = bob.submit("SPY", order(BUY, 100, 3));
-        long rejected = bob.submit("XXX", order(BUY, 100, 3));
+        long open = alice.submit("SPY", order(SELL, 100, 10)).orderId();
+        long filled = bob.submit("SPY", order(BUY, 100, 3)).orderId();
+        long rejected = bob.submit("XXX", order(BUY, 100, 3)).orderId();
 
         assertEquals(Status.OPEN, history.order("alice", open).orElseThrow().status());
         assertEquals(7, history.order("alice", open).orElseThrow().remaining());
@@ -100,8 +100,23 @@ abstract class ExchangeHistoryTest {
     }
 
     @Test
+    void openOrdersOfEverySymbolOldestFirst() {
+        long first = alice.submit("SPY", order(SELL, 100, 10)).orderId();
+        long second = alice.submit("QQQ", order(BUY, 50, 1)).orderId();
+        long canceled = alice.submit("QQQ", order(BUY, 49, 1)).orderId();
+        alice.cancel("QQQ", canceled);
+        alice.submit("XXX", order(BUY, 1, 1));
+        bob.submit("SPY", order(BUY, 100, 3));
+
+        assertEquals(List.of(
+            new TraderEvent.Open("SPY", first, SELL, new PriceQty(100, 7)),
+            new TraderEvent.Open("QQQ", second, BUY, new PriceQty(50, 1))), history.openOrders("alice"));
+        assertEquals(List.of(), history.openOrders("bob"));
+    }
+
+    @Test
     void anOrderIsOnlyForItsOwner() {
-        long id = alice.submit("SPY", order(SELL, 100, 10));
+        long id = alice.submit("SPY", order(SELL, 100, 10)).orderId();
         bob.cancel("SPY", id);
         alice.cancel("QQQ", id);
 
@@ -112,8 +127,8 @@ abstract class ExchangeHistoryTest {
 
     @Test
     void aTradeShowsOnlyTheOwnOrders() {
-        long sell = alice.submit("SPY", order(SELL, 100, 10));
-        long buy = bob.submit("SPY", order(BUY, 100, 3));
+        long sell = alice.submit("SPY", order(SELL, 100, 10)).orderId();
+        long buy = bob.submit("SPY", order(BUY, 100, 3)).orderId();
 
         var trade = history.trade("alice", 0).orElseThrow();
         assertEquals(new PriceQty(100, 3), trade.fill());
@@ -140,10 +155,10 @@ abstract class ExchangeHistoryTest {
 
     @Test
     void ownEventsOfEverySymbolNewestFirst() {
-        long first = alice.submit("SPY", order(SELL, 100, 1));
-        long second = alice.submit("QQQ", order(SELL, 50, 1));
-        long buy = bob.submit("SPY", order(BUY, 100, 1));
-        long newer = alice.submit("QQQ", order(BUY, 50, 2));
+        long first = alice.submit("SPY", order(SELL, 100, 1)).orderId();
+        long second = alice.submit("QQQ", order(SELL, 50, 1)).orderId();
+        long buy = bob.submit("SPY", order(BUY, 100, 1)).orderId();
+        long newer = alice.submit("QQQ", order(BUY, 50, 2)).orderId();
 
         var all = List.of(
             new TraderEvent.Canceled("QQQ", second, 1, CancelReason.SELF_TRADE),

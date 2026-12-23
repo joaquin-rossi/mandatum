@@ -18,12 +18,12 @@
                 <span class="muted" th:text="${@fmt.number(details.filled)} + ' of ' + ${@fmt.number(details.qty)} + ' filled'">3 of 10 filled</span>
             </div>
             <div class="order-actions" th:if="${details.open}">
-                <form th:if="${details.remaining > 1}" th:action="@{/trading/orders/{s}/{id}/reduce(s=${details.symbol},id=${details.orderId})}" method="post" class="row-form">
+                <form th:if="${details.remaining > 1}" th:action="@{/trading/orders/{id}/reduce(id=${details.orderId})}" method="post" class="row-form">
                     <input type="hidden" name="back" th:value="${self}">
                     <input type="number" name="qty" min="1" th:max="${details.remaining - 1}" step="1" required placeholder="Qty" aria-label="New quantity">
                     <button type="submit">Reduce</button>
                 </form>
-                <form th:action="@{/trading/orders/{s}/{id}/cancel(s=${details.symbol},id=${details.orderId})}" method="post">
+                <form th:action="@{/trading/orders/{id}/cancel(id=${details.orderId})}" method="post">
                     <input type="hidden" name="back" th:value="${self}">
                     <button type="submit" class="danger">Cancel</button>
                 </form>

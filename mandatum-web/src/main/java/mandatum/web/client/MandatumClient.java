@@ -2,8 +2,10 @@ package mandatum.web.client;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,6 +16,7 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Component;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import mandatum.web.WebProperties;
@@ -26,11 +29,14 @@ import lombok.RequiredArgsConstructor;
 public class MandatumClient {
     public record TokenResponse(String token, Instant expiresAt, String name, List<String> roles) {}
 
+    // selfTrades: the user's older orders that were canceled because this one would have traded with them
+    public record SubmitResponse(long orderId, List<Long> selfTrades) {}
+
     public static class UnauthorizedException extends RuntimeException {}
 
     private static class NotFoundException extends RequestFailedException {
-        NotFoundException() {
-            super("Not found");
+        NotFoundException(String message) {
+            super(message);
         }
     }
 
@@ -63,6 +69,39 @@ public class MandatumClient {
         send(HttpRequest.newBuilder(properties.resolve("/admin/symbols/" + symbol))
             .header("Authorization", bearer(token))
             .POST(HttpRequest.BodyPublishers.noBody()));
+    }
+
+    public SubmitResponse submit(String token, String symbol, String side, long price, long qty) {
+        var body = mapper.createObjectNode().put("symbol", symbol).put("side", side).put("price", price).put("qty", qty);
+        return mapper.readValue(send(json(token, "/orders", "POST", body)).body(), SubmitResponse.class);
+    }
+
+    public void cancel(String token, long orderId) {
+        send(HttpRequest.newBuilder(properties.resolve("/orders/" + orderId))
+            .header("Authorization", bearer(token))
+            .DELETE());
+    }
+
+    public void reduce(String token, long orderId, long qty) {
+        send(json(token, "/orders/" + orderId, "PATCH", mapper.createObjectNode().put("qty", qty)));
+    }
+
+    private HttpRequest.Builder json(String token, String path, String method, JsonNode body) {
+        return HttpRequest.newBuilder(properties.resolve(path))
+            .header("Authorization", bearer(token))
+            .header("Content-Type", "application/json")
+            .method(method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
+    }
+
+    // Oldest first
+    public List<OpenOrder> openOrders(String token) {
+        var orders = new ArrayList<OpenOrder>();
+        for (var o : mapper.readTree(get(token, "/orders").orElseThrow())) {
+            var order = o.get("order");
+            orders.add(new OpenOrder(o.get("symbol").asString(), o.get("orderId").asLong(), o.get("side").asString(),
+                order.get("price").asLong(), order.get("qty").asLong()));
+        }
+        return orders;
     }
 
     public Optional<OrderInfo> order(String token, long orderId) {
@@ -110,6 +149,11 @@ public class MandatumClient {
         HttpResponse<String> response;
         try {
             response = client.send(request.timeout(TIMEOUT).build(), HttpResponse.BodyHandlers.ofString());
+        } catch (HttpConnectTimeoutException e) {
+            throw new RequestFailedException("Exchange service unavailable");
+        } catch (HttpTimeoutException e) {
+            // It may have been done
+            throw new RequestFailedException("No answer from the exchange: check the result before trying again");
         } catch (IOException e) {
             throw new RequestFailedException("Exchange service unavailable");
         } catch (InterruptedException e) {
@@ -119,7 +163,7 @@ public class MandatumClient {
 
         if (response.statusCode() == 401) throw new UnauthorizedException();
         if (response.statusCode() == 403) throw new RequestFailedException("Not allowed");
-        if (response.statusCode() == 404) throw new NotFoundException();
+        if (response.statusCode() == 404) throw new NotFoundException(detail(response.body()));
         if (response.statusCode() >= 400) throw new RequestFailedException(detail(response.body()));
         return response;
     }

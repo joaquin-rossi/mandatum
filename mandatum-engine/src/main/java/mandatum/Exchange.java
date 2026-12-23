@@ -1,6 +1,7 @@
 package mandatum;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -21,6 +22,9 @@ public interface Exchange extends AutoCloseable {
     ExchangeAdmin admin();
 
     ExchangeHistory history();
+
+    // In the order they were created
+    List<String> symbols();
 
     TraderConnection connectTrader(String participant);
 

@@ -12,10 +12,13 @@ import org.springframework.web.bind.annotation.RestController;
 
 import tools.jackson.databind.JsonNode;
 
+import mandatum.Exchange;
 import mandatum.ExchangeHistory;
 import mandatum.Order;
 import mandatum.OrderDetails;
 import mandatum.TradeDetails;
+import mandatum.TraderEvent;
+import mandatum.UnknownSymbolException;
 import mandatum.server.EventJson;
 
 import lombok.RequiredArgsConstructor;
@@ -29,8 +32,15 @@ public class HistoryController {
 
     private static final int MAX_LIMIT = 500;
 
+    private final Exchange exchange;
     private final ExchangeHistory history;
     private final EventJson json;
+
+    // The user's orders on the books, oldest first
+    @GetMapping("/orders")
+    public List<TraderEvent.Open> openOrders(Principal principal) {
+        return history.openOrders(principal.getName());
+    }
 
     // 404 also for other participants' orders, so their existence is not revealed
     @GetMapping("/orders/{orderId}")
@@ -46,6 +56,7 @@ public class HistoryController {
     // Newest first
     @GetMapping("/symbols/{symbol}/trades")
     public List<TradeDetails> trades(@PathVariable String symbol, @RequestParam(defaultValue = "20") int limit, Principal principal) {
+        if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
         return history.trades(principal.getName(), symbol, Math.clamp(limit, 1, MAX_LIMIT));
     }
 

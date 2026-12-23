@@ -4,6 +4,7 @@ import jakarta.servlet.DispatcherType;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -29,6 +30,8 @@ public class SecurityConfig {
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/trader").hasRole("TRADER")
+                .requestMatchers(HttpMethod.GET).authenticated()
+                .requestMatchers("/orders/**").hasRole("TRADER")
                 .anyRequest().authenticated())
             // Username and password (needed to get a token) or a bearer token
             .httpBasic(Customizer.withDefaults())
