@@ -14,6 +14,11 @@ final class Candles {
         return Instant.ofEpochSecond(time.getEpochSecond() - Math.floorMod(time.getEpochSecond(), interval.toSeconds()));
     }
 
+    static Candle of(Instant time, BookEvent.Matched m) {
+        long price = m.fill().price();
+        return new Candle(time, price, price, price, price, m.fill().qty(), 1, m.tradeId());
+    }
+
     // candles: oldest first, each within one interval
     static List<Candle> join(List<Candle> candles, Duration interval) {
         var joined = new ArrayList<Candle>();

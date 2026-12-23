@@ -111,10 +111,7 @@ class MemoryHistory implements ExchangeHistory {
         var each = last(tradesBySymbol, symbol, Integer.MAX_VALUE).reversed().stream()
             .map(trades::get)
             .filter(t -> !t.time().isBefore(start))
-            .map(t -> {
-                long price = t.match().fill().price();
-                return new Candle(t.time(), price, price, price, price, t.match().fill().qty(), 1, t.match().tradeId());
-            })
+            .map(t -> Candles.of(t.time(), t.match()))
             .toList();
         return Candles.join(each, interval);
     }

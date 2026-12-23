@@ -21,7 +21,8 @@ public interface ExchangeHistory {
     // Newest first
     List<TradeDetails> trades(String participant, String symbol, int limit);
 
-    // One per interval with trades, oldest first, from the one that includes the given time. Whole minutes.
+    // One per interval with trades, oldest first, from the one that includes the given time. Whole
+    // seconds; if they are not whole minutes too, it reads every trade since then.
     List<Candle> candles(String symbol, Duration interval, Instant from);
 
     // The participant's own events in every symbol, newest first

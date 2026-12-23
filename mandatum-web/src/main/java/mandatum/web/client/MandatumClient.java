@@ -124,7 +124,7 @@ public class MandatumClient {
     }
 
     public List<Candle> candles(String token, String symbol, ChartRange range, Instant from) {
-        return get(token, "/symbols/" + symbol + "/candles?minutes=" + range.getInterval().toMinutes() + "&from=" + from)
+        return get(token, "/symbols/" + symbol + "/candles?seconds=" + range.getInterval().toSeconds() + "&from=" + from)
             .map(body -> List.of(mapper.readValue(body, Candle[].class)))
             .orElse(List.of());
     }

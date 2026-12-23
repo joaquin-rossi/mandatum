@@ -13,7 +13,8 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel" data-live="price" th:data-topics="'symbol:' + ${book.symbol}" data-timed>
+    <section class="panel" data-live="price" th:data-topics="'symbol:' + ${book.symbol}"
+             th:with="seconds=${chart.range.interval.toSeconds() < 60}" th:data-timed="${seconds} ? 1 : 60">
         <div class="panel-head">
             <h2>Price</h2>
             <div class="groups">
@@ -48,7 +49,7 @@
                     <div th:each="p : ${chart.points}" class="price-step" th:classappend="${p.right} ? 'price-step-right'" th:data-key="${p.start}"
                          th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--top:' + ${p.top}">
                         <dl class="chart-tip">
-                            <dt class="chart-tip-title"><time data-show="day minute" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
+                            <dt class="chart-tip-title"><time th:data-show="${seconds} ? 'second' : 'day minute'" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
                             <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
                             <dt>Last</dt><dd th:text="${@fmt.number(p.price)}"></dd>
                             <dt>Trades</dt><dd th:text="${@fmt.number(p.trades)}"></dd>

@@ -19,7 +19,7 @@
         </form>
     </section>
 
-    <section class="panel" data-live="market" data-topics="market" data-timed>
+    <section class="panel" data-live="market" data-topics="market" data-timed="60">
         <div th:if="${pager.needed}" class="panel-head list-head">
             <h2>Symbols</h2>
             <nav th:replace="~{fragments/layout :: pager(${pager}, 'symbols')}"></nav>

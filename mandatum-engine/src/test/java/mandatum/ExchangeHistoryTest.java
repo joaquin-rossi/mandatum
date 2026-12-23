@@ -189,6 +189,10 @@ abstract class ExchangeHistoryTest {
         assertEquals(List.of(new Candle(start, 50, 50, 50, 50, 9, 1, 4)), history.candles("QQQ", interval, Instant.now()));
         assertEquals(List.of(), history.candles("XXX", interval, Instant.now()));
         assertEquals(List.of(), history.candles("SPY", Duration.ofMinutes(1), Instant.now().plusSeconds(120)));
+        // Not whole minutes
+        assertEquals(history.candles("SPY", interval, Instant.now()), history.candles("SPY", interval.plusSeconds(1), Instant.now()));
+        assertEquals(8, history.candles("SPY", Duration.ofSeconds(1), Instant.now().minusSeconds(60)).stream().mapToLong(Candle::qty).sum());
+        assertEquals(List.of(), history.candles("SPY", Duration.ofSeconds(5), Instant.now().plusSeconds(120)));
     }
 
     @Test

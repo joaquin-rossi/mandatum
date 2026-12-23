@@ -13,6 +13,7 @@
     let leaving = false;
     let running = false;
     let pending = false;
+    let reloadedAt = Date.now();
 
     // Once a form is sent, stop: another request could take the message meant for the next page
     addEventListener('submit', () => {
@@ -145,6 +146,7 @@
         }
         running = true;
         pending = false;
+        reloadedAt = Date.now();
         try {
             await refresh();
             stale(!connected);
@@ -176,7 +178,7 @@
             const today = at.toDateString() === new Date().toDateString();
             const minute = clock(at).slice(0, 5);
             const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
-            time.textContent = { full, minute, day, 'day minute': `${day}, ${minute}` }[time.dataset.show] ?? (today ? clock(at) : full);
+            time.textContent = { full, second: clock(at), minute, day, 'day minute': `${day}, ${minute}` }[time.dataset.show] ?? (today ? clock(at) : full);
             if (time.title) time.title = full;
         }
     }
@@ -190,7 +192,10 @@
     }
 
     setInterval(tick, 1000);
-    // What is about the last hours changes by itself
-    if (document.querySelector('[data-timed]')) setInterval(update, 60_000);
+    // What is about the last minutes or hours changes by itself: data-timed has every how many seconds
+    setInterval(() => {
+        const timed = [...document.querySelectorAll('[data-timed]')].map(e => e.dataset.timed * 1000);
+        if (Date.now() - reloadedAt >= Math.min(...timed)) update();
+    }, 1000);
     connect();
 })();

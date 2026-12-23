@@ -68,10 +68,10 @@ public class HistoryController {
 
     // from: e.g. 2026-01-02T10:00:00Z
     @GetMapping("/symbols/{symbol}/candles")
-    public List<Candle> candles(@PathVariable String symbol, @RequestParam int minutes, @RequestParam Instant from) {
+    public List<Candle> candles(@PathVariable String symbol, @RequestParam int seconds, @RequestParam Instant from) {
         if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
-        if (minutes < 1) throw new IllegalArgumentException("The minutes must be greater than 0");
-        return history.candles(symbol, Duration.ofMinutes(minutes), from);
+        if (seconds < 1) throw new IllegalArgumentException("The seconds must be greater than 0");
+        return history.candles(symbol, Duration.ofSeconds(seconds), from);
     }
 
     // before: the id of an event, to get those older than it

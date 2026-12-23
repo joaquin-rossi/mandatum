@@ -91,8 +91,22 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
 
     @Override
     public List<Candle> candles(String symbol, Duration interval, Instant from) {
-        long minute = Candles.start(from, interval).getEpochSecond() / CandleTable.INTERVAL.toSeconds();
-        return Candles.join(query(CANDLES, CandleTable::read, symbol, minute), interval);
+        var start = Candles.start(from, interval);
+        if (interval.toSeconds() % CandleTable.INTERVAL.toSeconds() != 0) return Candles.join(tradesSince(symbol, start), interval);
+        return Candles.join(query(CANDLES, CandleTable::read, symbol, start.getEpochSecond() / CandleTable.INTERVAL.toSeconds()), interval);
+    }
+
+    // Each as a candle, oldest first. The rows are read one by one, so the older trades are not.
+    private List<Candle> tradesSince(String symbol, Instant start) {
+        return query(TRADES, rows -> {
+            var trades = new ArrayList<Candle>();
+            while (rows.next()) {
+                var time = EventTable.time(rows);
+                if (time.isBefore(start)) break;
+                if (EventTable.read(rows) instanceof BookEvent.Matched m) trades.add(Candles.of(time, m));
+            }
+            return trades.reversed();
+        }, symbol, -1);
     }
 
     @Override
