@@ -1,8 +1,10 @@
 package mandatum.internal;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -58,11 +60,11 @@ class SqliteJournal implements Journal {
             history = new SqliteHistory(connectReader());
         } catch (IOException | SQLException e) {
             closeQuietly(connection);
-            closeQuietly(lock);
+            unlock(lock);
             throw new IllegalStateException("Cannot open " + this.file, e);
         } catch (RuntimeException e) {
             closeQuietly(connection);
-            closeQuietly(lock);
+            unlock(lock);
             throw e;
         }
         this.lock = lock;
@@ -122,15 +124,38 @@ class SqliteJournal implements Journal {
 
     // Two exchanges on the same database would each have their own books. A separate file, because
     // other programs may read (or, in other tables, write) the database meanwhile.
+    // Docker Desktop shares files between a container and the host, but not their locks: the file also
+    // has the system of who holds it. It stays there after a crash, which only stops the other system.
     private FileChannel lock() throws IOException {
-        var channel = FileChannel.open(file.resolveSibling(file.getFileName() + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        var channel = FileChannel.open(file.resolveSibling(file.getFileName() + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
         try {
-            if (channel.tryLock() != null) return channel;
+            if (channel.tryLock() != null) {
+                var system = System.getProperty("os.name");
+                var content = ByteBuffer.allocate(100);
+                channel.read(content, 0);
+                var holder = new String(content.array(), 0, content.position(), StandardCharsets.UTF_8);
+                if (holder.isEmpty() || holder.equals(system)) {
+                    channel.write(ByteBuffer.wrap(system.getBytes(StandardCharsets.UTF_8)), 0);
+                    return channel;
+                }
+                channel.close();
+                throw new IllegalStateException("In use by another exchange, on " + holder + ": " + file
+                    + ". If it is not running, it did not end well: delete " + file.getFileName() + ".lock");
+            }
         } catch (OverlappingFileLockException e) {
             // Open in this same process
         }
         channel.close();
         throw new IllegalStateException("In use by another exchange: " + file);
+    }
+
+    private static void unlock(FileChannel lock) {
+        try {
+            if (lock != null) lock.truncate(0);
+        } catch (IOException e) {
+            // As after a crash
+        }
+        closeQuietly(lock);
     }
 
     private Connection connect() throws SQLException {
@@ -209,7 +234,7 @@ class SqliteJournal implements Journal {
             // After a failure what is recorded can still be read, until close()
             if (failure == null) closeQuietly(history);
             closeQuietly(connection);
-            closeQuietly(lock);
+            unlock(lock);
         }
     }
 

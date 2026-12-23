@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -266,5 +268,37 @@ class SqliteJournalTest {
         execute("PRAGMA user_version = 99");
 
         assertThrows(IllegalStateException.class, () -> Exchange.open(file));
+    }
+
+    // A container and its host do not see each other's file locks
+    @Test
+    void isNotOpenedWhileAnotherSystemHoldsIt() throws IOException {
+        var lock = dir.resolve("test.db.lock");
+        Files.writeString(lock, "Other OS");
+
+        var error = assertThrows(IllegalStateException.class, () -> Exchange.open(file));
+
+        assertTrue(error.getMessage().contains("on Other OS"), error.getMessage());
+        assertFalse(Files.exists(file));
+        // Still held
+        assertEquals("Other OS", Files.readString(lock));
+    }
+
+    @Test
+    void tellsOtherSystemsWhileItIsOpen() throws IOException {
+        var lock = dir.resolve("test.db.lock");
+        try (var exchange = Exchange.open(file)) {
+            assertEquals(System.getProperty("os.name"), Files.readString(lock));
+            assertThrows(IllegalStateException.class, () -> Exchange.open(file));
+            assertEquals(System.getProperty("os.name"), Files.readString(lock));
+        }
+        assertEquals("", Files.readString(lock));
+    }
+
+    @Test
+    void opensAfterACrashInTheSameSystem() throws IOException {
+        Files.writeString(dir.resolve("test.db.lock"), System.getProperty("os.name"));
+
+        Exchange.open(file).close();
     }
 }
