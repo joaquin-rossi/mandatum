@@ -3,10 +3,13 @@ package mandatum.internal;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import mandatum.Candle;
 import mandatum.ExchangeHistory;
 import mandatum.OrderDetails;
 import mandatum.TradeDetails;
@@ -29,6 +32,7 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     private static final String TRADES = """
         SELECT * FROM event WHERE symbol = ? AND trade_id IS NOT NULL
         ORDER BY trade_id DESC LIMIT ?""";
+    private static final String CANDLES = "SELECT * FROM candle WHERE symbol = ? AND minute >= ? ORDER BY minute";
     // Each side stops at the limit by itself, instead of sorting everything the participant ever did.
     // Rested has no trader event.
     private static final String EVENTS = """
@@ -76,6 +80,12 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     @Override
     public List<TradeDetails> trades(String participant, String symbol, int limit) {
         return query(TRADES, rows -> trades(rows, participant), symbol, limit);
+    }
+
+    @Override
+    public List<Candle> candles(String symbol, Duration interval, Instant from) {
+        long minute = Candles.start(from, interval).getEpochSecond() / CandleTable.INTERVAL.toSeconds();
+        return Candles.join(query(CANDLES, CandleTable::read, symbol, minute), interval);
     }
 
     @Override

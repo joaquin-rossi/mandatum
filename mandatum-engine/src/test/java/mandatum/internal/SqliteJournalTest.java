@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import mandatum.CancelReason;
+import mandatum.Candle;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
 import mandatum.Order;
@@ -249,7 +252,7 @@ class SqliteJournalTest {
         }
         // What the first version wrote: only the events, without the reason of the cancels
         long lastOrderId = query("SELECT max(order_id) FROM event WHERE type = 'Submitted'");
-        execute("DROP TABLE symbol", "DROP TABLE open_order", "DROP TABLE next_id",
+        execute("DROP TABLE symbol", "DROP TABLE open_order", "DROP TABLE next_id", "DROP TABLE candle",
             "UPDATE event SET reason = NULL WHERE type = 'Canceled'", "PRAGMA user_version = 1");
 
         try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
@@ -258,7 +261,27 @@ class SqliteJournalTest {
                 .anyMatch(c -> c.event() instanceof TraderEvent.Canceled e && e.reason() == CancelReason.REQUESTED));
             assertEquals(lastOrderId + 1, alice.submit("SPY", order(SELL, 100, 1)).orderId());
         }
-        assertEquals(2, query("PRAGMA user_version"));
+        assertEquals(3, query("PRAGMA user_version"));
+    }
+
+    @Test
+    void upgradingBuildsTheCandles() throws SQLException {
+        var interval = Duration.ofMinutes(5);
+        List<Candle> candles;
+        try (var exchange = Exchange.open(file)) {
+            SYMBOLS.forEach(exchange.admin()::createSymbol);
+            operate(exchange, 300, 5);
+            candles = exchange.history().candles("SPY", interval, Instant.EPOCH);
+        }
+        assertFalse(candles.isEmpty());
+        execute("DROP TABLE candle", "PRAGMA user_version = 2");
+
+        // Once: the second time they are not added again
+        for (int i = 0; i < 2; i++) {
+            try (var exchange = Exchange.open(file)) {
+                assertEquals(candles, exchange.history().candles("SPY", interval, Instant.EPOCH));
+            }
+        }
     }
 
     @Test

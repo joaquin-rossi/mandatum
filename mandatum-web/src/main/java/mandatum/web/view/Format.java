@@ -17,6 +17,9 @@ public class Format {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
+    private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault());
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US).withZone(ZoneId.systemDefault());
+
     public static Instant now() {
         return Instant.now();
     }
@@ -24,6 +27,15 @@ public class Format {
     // Today's without the date
     public static String when(Instant time) {
         return LocalDate.ofInstant(time, ZoneId.systemDefault()).equals(LocalDate.now()) ? TIME.format(time) : DATE_TIME.format(time);
+    }
+
+    // Shorter ones, for the charts; live.js writes them the same way
+    public static String minute(Instant time) {
+        return MINUTE.format(time);
+    }
+
+    public static String day(Instant time) {
+        return DAY.format(time);
     }
 
     public static String dateTime(Instant time) {

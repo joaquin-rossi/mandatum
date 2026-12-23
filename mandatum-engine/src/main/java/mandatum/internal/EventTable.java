@@ -119,8 +119,15 @@ final class EventTable {
     }
 
     static void readAll(Connection connection, EntryConsumer consumer) throws SQLException {
-        try (var statement = connection.createStatement();
-             var row = statement.executeQuery("SELECT * FROM event ORDER BY id")) {
+        read(connection, "SELECT * FROM event ORDER BY id", consumer);
+    }
+
+    static void readTrades(Connection connection, EntryConsumer consumer) throws SQLException {
+        read(connection, "SELECT * FROM event WHERE trade_id IS NOT NULL ORDER BY id", consumer);
+    }
+
+    private static void read(Connection connection, String sql, EntryConsumer consumer) throws SQLException {
+        try (var statement = connection.createStatement(); var row = statement.executeQuery(sql)) {
             while (row.next()) {
                 var time = time(row);
                 consumer.accept(row.getString("type").equals(SYMBOL_CREATED)

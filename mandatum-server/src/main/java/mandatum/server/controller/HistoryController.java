@@ -1,6 +1,7 @@
 package mandatum.server.controller;
 
 import java.security.Principal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import tools.jackson.databind.JsonNode;
 
+import mandatum.Candle;
 import mandatum.Exchange;
 import mandatum.ExchangeHistory;
 import mandatum.Order;
@@ -56,6 +58,14 @@ public class HistoryController {
     public List<TradeDetails> trades(@PathVariable String symbol, @RequestParam(defaultValue = "20") int limit, Principal principal) {
         if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
         return history.trades(principal.getName(), symbol, Math.clamp(limit, 1, MAX_LIMIT));
+    }
+
+    // from: e.g. 2026-01-02T10:00:00Z
+    @GetMapping("/symbols/{symbol}/candles")
+    public List<Candle> candles(@PathVariable String symbol, @RequestParam int minutes, @RequestParam Instant from) {
+        if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
+        if (minutes < 1) throw new IllegalArgumentException("The minutes must be greater than 0");
+        return history.candles(symbol, Duration.ofMinutes(minutes), from);
     }
 
     @GetMapping("/activity")

@@ -5,9 +5,11 @@ import java.net.http.HttpClient;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -91,6 +93,10 @@ public class MarketData {
         return books.values().stream().map(SymbolBook::summary).toList();
     }
 
+    public Collection<SymbolBook> books() {
+        return Collections.unmodifiableCollection(books.values());
+    }
+
     public Optional<SymbolBook> book(String symbol) {
         return Optional.ofNullable(books.get(symbol));
     }
@@ -129,9 +135,12 @@ public class MarketData {
     }
 
     // The stream sends the current levels, but not the past trades. Those made since it was
-    // opened are in both; they have the same id.
+    // opened are in both, and in the candles too; they have the same id.
     private void load(SymbolBook book) {
         book.reset();
+        for (var range : ChartRange.values()) {
+            book.candles(range, server.candles(token(), book.symbol(), range, range.from(Instant.now())));
+        }
         for (var t : server.trades(token(), book.symbol(), LOADED_TRADES).reversed()) {
             book.trade(new Trade(t.tradeId(), t.time(), t.fill().price(), t.fill().qty(), t.aggressorSide()));
         }
@@ -153,10 +162,12 @@ public class MarketData {
         private final TreeMap<Long, Long> asks = new TreeMap<>();
         // Newest first
         private final Deque<TradeGroup> trades = new ArrayDeque<>();
+        private final Map<ChartRange, CandleSeries> candles = new EnumMap<>(ChartRange.class);
         private Trade lastTrade;
 
         SymbolBook(String symbol) {
             this.symbol = symbol;
+            for (var range : ChartRange.values()) candles.put(range, new CandleSeries(range));
         }
 
         public String symbol() {
@@ -175,7 +186,12 @@ public class MarketData {
             else levels.put(price, qty);
         }
 
+        synchronized void candles(ChartRange range, List<Candle> loaded) {
+            candles.get(range).load(loaded);
+        }
+
         synchronized void trade(Trade trade) {
+            candles.values().forEach(c -> c.add(trade));
             if (lastTrade != null && trade.id() <= lastTrade.id()) return;
             lastTrade = trade;
             var last = trades.peekFirst();
@@ -201,6 +217,10 @@ public class MarketData {
             return new Depth(levels(bids), levels(asks));
         }
 
+        public synchronized List<Candle> candles(ChartRange range, Instant from) {
+            return candles.get(range).since(from);
+        }
+
         public synchronized Trade lastTrade() {
             return lastTrade;
         }
@@ -209,7 +229,7 @@ public class MarketData {
             return List.copyOf(trades);
         }
 
-        synchronized Summary summary() {
+        public synchronized Summary summary() {
             return new Summary(symbol, first(bids), first(asks), lastTrade);
         }
 

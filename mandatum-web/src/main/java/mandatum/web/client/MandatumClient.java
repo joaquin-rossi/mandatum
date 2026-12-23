@@ -118,6 +118,12 @@ public class MandatumClient {
             .orElse(List.of());
     }
 
+    public List<Candle> candles(String token, String symbol, ChartRange range, Instant from) {
+        return get(token, "/symbols/" + symbol + "/candles?minutes=" + range.getInterval().toMinutes() + "&from=" + from)
+            .map(body -> List.of(mapper.readValue(body, Candle[].class)))
+            .orElse(List.of());
+    }
+
     // Of the last events, as many as the limit
     public Activity activity(String token, int limit) {
         var changes = new ArrayList<JsonNode>();

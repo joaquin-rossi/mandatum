@@ -1,5 +1,7 @@
 package mandatum.web.controller;
 
+import java.time.Instant;
+
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -7,8 +9,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import mandatum.web.client.ChartRange;
 import mandatum.web.client.MarketData;
 import mandatum.web.view.BookView;
+import mandatum.web.view.MarketRow;
+import mandatum.web.view.PriceChart;
 
 import lombok.RequiredArgsConstructor;
 
@@ -24,19 +29,27 @@ public class MarketController {
 
     @GetMapping("/")
     String market(Model model) {
-        model.addAttribute("summaries", market.summaries());
+        var now = Instant.now();
+        model.addAttribute("rows", market.books().stream()
+            .map(b -> MarketRow.of(b.summary(), b.candles(ChartRange.DAY, ChartRange.DAY.from(now)), now))
+            .toList());
         model.addAttribute("unavailable", market.unavailable());
         return "market";
     }
 
     @GetMapping("/market/{symbol}")
-    String symbol(@PathVariable String symbol, @RequestParam(defaultValue = "1") long group, Model model, RedirectAttributes redirect) {
+    String symbol(@PathVariable String symbol, @RequestParam(defaultValue = "1") long group,
+                  @RequestParam(defaultValue = "") String range, Model model, RedirectAttributes redirect) {
         var book = market.book(symbol);
         if (book.isEmpty()) {
             redirect.addFlashAttribute("error", "Unknown symbol: " + symbol);
             return "redirect:/";
         }
         model.addAttribute("book", book.get());
+        var chartRange = ChartRange.of(range);
+        var now = Instant.now();
+        model.addAttribute("chart", PriceChart.of(book.get().candles(chartRange, chartRange.from(now)), chartRange, now));
+        model.addAttribute("ranges", ChartRange.values());
         model.addAttribute("view", BookView.of(book.get().depth(), group));
         model.addAttribute("unavailable", market.unavailable());
         return "symbol";

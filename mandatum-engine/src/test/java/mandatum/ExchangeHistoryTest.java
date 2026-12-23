@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -151,6 +153,24 @@ abstract class ExchangeHistoryTest {
         assertEquals(List.of(2L, 1L), history.trades("alice", "SPY", 2).stream().map(TradeDetails::tradeId).toList());
         assertEquals(List.of(3L), history.trades("alice", "QQQ", 20).stream().map(TradeDetails::tradeId).toList());
         assertEquals(List.of(), history.trades("alice", "XXX", 20));
+    }
+
+    @Test
+    void candlesSummarizeTheTradesOfASymbol() {
+        for (long price : List.of(100, 103, 98, 101)) {
+            alice.submit("SPY", order(SELL, price, 2));
+            bob.submit("SPY", order(BUY, price, 2));
+        }
+        alice.submit("QQQ", order(SELL, 50, 9));
+        bob.submit("QQQ", order(BUY, 50, 9));
+
+        // Long enough for all of them to be in the same one
+        var interval = Duration.ofDays(36_500);
+        var start = Instant.EPOCH;
+        assertEquals(List.of(new Candle(start, 100, 103, 98, 101, 8, 4, 3)), history.candles("SPY", interval, Instant.now()));
+        assertEquals(List.of(new Candle(start, 50, 50, 50, 50, 9, 1, 4)), history.candles("QQQ", interval, Instant.now()));
+        assertEquals(List.of(), history.candles("XXX", interval, Instant.now()));
+        assertEquals(List.of(), history.candles("SPY", Duration.ofMinutes(1), Instant.now().plusSeconds(120)));
     }
 
     @Test

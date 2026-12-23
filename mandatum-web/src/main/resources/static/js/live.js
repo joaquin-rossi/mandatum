@@ -2,6 +2,7 @@
 // data-topics), asks the server for the same page and applies what changed inside those regions.
 // Nodes are updated in place, so focus, scroll and typed values are kept.
 (() => {
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     localizeTimes(document);
     if (!document.querySelector('[data-live]')) return;
 
@@ -171,7 +172,9 @@
             const at = new Date(time.dateTime);
             const full = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${clock(at)}`;
             const today = at.toDateString() === new Date().toDateString();
-            time.textContent = today && !('full' in time.dataset) ? clock(at) : full;
+            const minute = clock(at).slice(0, 5);
+            const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
+            time.textContent = { full, minute, day, 'day minute': `${day}, ${minute}` }[time.dataset.show] ?? (today ? clock(at) : full);
             if (time.title) time.title = full;
         }
     }
@@ -185,5 +188,7 @@
     }
 
     setInterval(tick, 1000);
+    // What is about the last hours changes by itself
+    if (document.querySelector('[data-timed]')) setInterval(update, 60_000);
     connect();
 })();

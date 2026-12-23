@@ -13,54 +13,111 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel" data-live="depth" th:data-topics="'symbol:' + ${book.symbol}">
-        <div class="panel-head">
-            <h2>Depth</h2>
-            <span class="muted" th:text="${view.chart.trimmed} ? 'Cumulative quantity near the mid' : 'Cumulative quantity by price'">Cumulative quantity by price</span>
-        </div>
-        <div class="depth" th:with="c=${view.chart}">
-            <div th:if="${c.empty}" class="depth-empty empty">No orders on the book</div>
-            <th:block th:unless="${c.empty}">
-                <div class="depth-plot">
-                    <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img"
-                         th:attr="aria-label='Cumulative depth, spread ' + (${view.spread} ?: 'n/a')">
-                        <rect class="depth-spread" y="0" height="200" th:attr="x=${c.spreadX},width=${c.spreadWidth}"/>
-                        <line th:each="t : ${c.ticks}" class="depth-grid" y1="0" y2="200" th:attr="x1=${t.left * 10},x2=${t.left * 10}"/>
-                        <line th:each="t : ${c.qtyTicks}" class="depth-grid" x1="0" x2="1000" th:attr="y1=${200 - t.bottom * 2},y2=${200 - t.bottom * 2}"/>
-                        <path class="depth-bid-area" th:attr="d=${c.bidArea}"/>
-                        <path class="depth-ask-area" th:attr="d=${c.askArea}"/>
-                        <path class="depth-bid-line" th:attr="d=${c.bidLine}"/>
-                        <path class="depth-ask-line" th:attr="d=${c.askLine}"/>
-                        <line class="depth-axis" x1="0" y1="200" x2="1000" y2="200"/>
+    <div class="charts">
+        <section class="panel" data-live="price" th:data-topics="'symbol:' + ${book.symbol}" data-timed>
+            <div class="panel-head">
+                <h2>Price</h2>
+                <div class="groups">
+                    <a th:each="r : ${ranges}" data-swap th:href="@{/market/{s}(s=${book.symbol},range=${r.label},group=${view.group})}" th:attrappend="aria-current=${r == chart.range} ? 'true'" th:title="'Last ' + ${r.text}" th:text="${r.label}">1D</a>
+                </div>
+            </div>
+            <dl class="stats">
+                <div><dt>Change</dt><dd th:classappend="${chart.direction > 0} ? 'bid' : (${chart.direction < 0} ? 'ask')" th:text="${chart.empty} ? '–' : ${chart.changePercent}" th:title="${chart.change}">+0.80%</dd></div>
+                <div><dt>High</dt><dd th:text="${@fmt.number(chart.high)}">505</dd></div>
+                <div><dt>Low</dt><dd th:text="${@fmt.number(chart.low)}">484</dd></div>
+                <div><dt>Volume</dt><dd th:text="${@fmt.number(chart.volume)}">1,000</dd></div>
+            </dl>
+            <div class="price-chart" th:style="'--gutter:' + ${chart.gutter}">
+                <div th:if="${chart.empty}" class="chart-empty empty" th:text="'No trades in the last ' + ${chart.range.text}">No trades in the last 24 hours</div>
+                <div th:unless="${chart.empty}" class="price-plot" th:with="last=${@fmt.number(chart.last)}">
+                    <svg class="candles" th:viewBox="'0 0 ' + ${chart.range.count} + ' 100'" preserveAspectRatio="none" role="img"
+                         th:attr="aria-label='Price in the last ' + ${chart.range.text} + ', ' + ${chart.changePercent} + ', now ' + ${last}">
+                        <line th:each="t : ${chart.prices}" class="chart-grid" x1="0" th:attr="x2=${chart.range.count},y1=${t.top},y2=${t.top}"/>
+                        <path class="candle-idle" th:attr="d=${chart.idle}"/>
+                        <path class="candle-up" th:attr="d=${chart.up}"/>
+                        <path class="candle-down" th:attr="d=${chart.down}"/>
+                        <line class="chart-last" x1="0" th:attr="x2=${chart.range.count},y1=${chart.lastTop},y2=${chart.lastTop}"/>
                     </svg>
-                    <div class="depth-qtys muted" aria-hidden="true">
-                        <span th:each="t : ${c.qtyTicks}" th:style="'bottom:' + ${t.bottom} + '%'" th:text="${t.qty}">100</span>
+                    <svg class="volumes" th:viewBox="'0 0 ' + ${chart.range.count} + ' 100'" preserveAspectRatio="none" aria-hidden="true">
+                        <path th:attr="d=${chart.volumes}"/>
+                    </svg>
+                    <div class="price-labels muted" aria-hidden="true">
+                        <span th:each="t : ${chart.prices}" th:if="${t.labeled}" th:style="'top:' + ${t.top} + '%'" th:text="${t.price}">500</span>
+                        <strong th:style="'top:' + ${chart.lastTop} + '%'" th:text="${last}">502</strong>
                     </div>
-                    <!-- Hovering a step shows its level. The same values are in the order book below -->
+                    <span class="volume-label muted" aria-hidden="true" th:text="${chart.topVolume}">1,000</span>
+                    <!-- Hovering a candle shows its values -->
                     <div aria-hidden="true">
-                        <div th:each="p : ${c.steps}" class="depth-step" th:classappend="'depth-step-' + ${p.side} + (${p.right} ? ' depth-step-right' : '')"
-                             th:data-key="${p.side} + ${p.price}" th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--depth:' + ${p.height} + '%'">
-                            <dl class="depth-tip">
-                                <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.number(p.price)}"></dd>
-                                <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
-                                <dt>Total</dt><dd th:text="${@fmt.number(p.total)}"></dd>
+                        <div th:each="p : ${chart.steps}" class="candle-step" th:classappend="${p.right} ? 'candle-step-right'" th:data-key="${p.candle.start}"
+                             th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--center:' + ${p.center} + '%'">
+                            <dl class="chart-tip">
+                                <dt class="chart-tip-title"><time data-show="day minute" th:datetime="${p.candle.start}" th:text="${@fmt.minute(p.candle.start)}">16:45</time></dt>
+                                <dt>Open</dt><dd th:text="${@fmt.number(p.candle.open)}"></dd>
+                                <dt>High</dt><dd th:text="${@fmt.number(p.candle.high)}"></dd>
+                                <dt>Low</dt><dd th:text="${@fmt.number(p.candle.low)}"></dd>
+                                <dt>Close</dt><dd th:text="${@fmt.number(p.candle.close)}"></dd>
+                                <dt>Qty</dt><dd th:text="${@fmt.number(p.candle.qty)}"></dd>
+                                <dt>Trades</dt><dd th:text="${@fmt.number(p.candle.trades)}"></dd>
                             </dl>
                         </div>
                     </div>
                 </div>
-                <div class="depth-prices muted" aria-hidden="true">
-                    <span th:each="t : ${c.ticks}" th:style="'--x:' + ${t.left} + '%;--length:' + ${#strings.length(t.price)}" th:text="${t.price}">100</span>
+                <div class="time-axis muted" aria-hidden="true" th:with="days=${chart.range.tick.toHours() >= 24}">
+                    <time th:each="t : ${chart.times}" th:style="'left:' + ${t.left} + '%'" th:data-show="${days} ? 'day' : 'minute'" th:datetime="${t.time}"
+                          th:text="${days} ? ${@fmt.day(t.time)} : ${@fmt.minute(t.time)}">16:00</time>
                 </div>
-            </th:block>
-        </div>
-    </section>
+            </div>
+        </section>
+
+        <section class="panel" data-live="depth" th:data-topics="'symbol:' + ${book.symbol}">
+            <div class="panel-head">
+                <h2>Depth</h2>
+                <span class="muted" th:text="${view.chart.trimmed} ? 'Quantity near the mid' : 'Quantity by price'">Quantity by price</span>
+            </div>
+            <div class="depth" th:with="c=${view.chart}">
+                <div th:if="${c.empty}" class="chart-empty empty">No orders on the book</div>
+                <th:block th:unless="${c.empty}">
+                    <div class="depth-plot">
+                        <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img"
+                             th:attr="aria-label='Cumulative depth, spread ' + (${view.spread} ?: 'n/a')">
+                            <rect class="depth-spread" y="0" height="200" th:attr="x=${c.spreadX},width=${c.spreadWidth}"/>
+                            <line th:each="t : ${c.ticks}" class="chart-grid" y1="0" y2="200" th:attr="x1=${t.left * 10},x2=${t.left * 10}"/>
+                            <line th:each="t : ${c.qtyTicks}" class="chart-grid" x1="0" x2="1000" th:attr="y1=${200 - t.bottom * 2},y2=${200 - t.bottom * 2}"/>
+                            <path class="depth-bid-area" th:attr="d=${c.bidArea}"/>
+                            <path class="depth-ask-area" th:attr="d=${c.askArea}"/>
+                            <path class="depth-bid-line" th:attr="d=${c.bidLine}"/>
+                            <path class="depth-ask-line" th:attr="d=${c.askLine}"/>
+                            <line class="depth-axis" x1="0" y1="200" x2="1000" y2="200"/>
+                        </svg>
+                        <div class="depth-qtys muted" aria-hidden="true">
+                            <span th:each="t : ${c.qtyTicks}" th:style="'bottom:' + ${t.bottom} + '%'" th:text="${t.qty}">100</span>
+                        </div>
+                        <!-- Hovering a step shows its level. The same values are in the order book below -->
+                        <div aria-hidden="true">
+                            <div th:each="p : ${c.steps}" class="depth-step" th:classappend="'depth-step-' + ${p.side} + (${p.right} ? ' depth-step-right' : '')"
+                                 th:data-key="${p.side} + ${p.price}" th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--depth:' + ${p.height} + '%'">
+                                <dl class="depth-tip chart-tip">
+                                    <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.number(p.price)}"></dd>
+                                    <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
+                                    <dt>Total</dt><dd th:text="${@fmt.number(p.total)}"></dd>
+                                </dl>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="depth-prices muted" aria-hidden="true">
+                        <span th:each="t : ${c.ticks}" th:style="'--x:' + ${t.left} + '%;--length:' + ${#strings.length(t.price)}" th:text="${t.price}">100</span>
+                    </div>
+                </th:block>
+            </div>
+        </section>
+    </div>
 
     <div class="columns">
         <section class="panel" data-live="book" th:data-topics="'symbol:' + ${book.symbol}">
             <div class="panel-head">
                 <h2>Order book</h2>
                 <div class="groups" th:if="${view.groups.size() > 1}">Group by
-                    <a th:each="g : ${view.groups}" data-swap th:href="@{/market/{s}(s=${book.symbol},group=${g})}" th:attrappend="aria-current=${g == view.group} ? 'true'" th:text="${@fmt.number(g)}">10</a>
+                    <a th:each="g : ${view.groups}" data-swap th:href="@{/market/{s}(s=${book.symbol},range=${chart.range.label},group=${g})}" th:attrappend="aria-current=${g == view.group} ? 'true'" th:text="${@fmt.number(g)}">10</a>
                 </div>
             </div>
             <!-- Always present, with dashes when a side is empty, so it never moves the levels -->

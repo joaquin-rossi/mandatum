@@ -107,7 +107,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
             double limit = Math.max(MIN_TICKS, Math.max(mid * MAX_RANGE, (bestAsk - bestBid) * 2));
             boolean trimmed = furthest > limit;
             // In round steps, so the scale does not change each time the book does
-            double range = roundUp((trimmed ? limit : furthest) * 1.15 + 1);
+            double range = Rounding.up((trimmed ? limit : furthest) * 1.15 + 1);
             double step = Math.max(1, range / 10);
             double center = Math.round(mid / step) * step;
             long low = (long) Math.max(0, Math.floor(center - range));
@@ -150,7 +150,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
             int length = Format.number(scale.high).length();
             int max = length <= 7 ? 10 : length <= 11 ? 6 : 2;
             var ticks = new ArrayList<Tick>();
-            double step = roundStep((double) (scale.high - scale.low) / max);
+            double step = Rounding.step((double) (scale.high - scale.low) / max);
             for (double price = Math.ceil(scale.low / step) * step; price <= scale.high; price += step) {
                 var left = percent(scale.x((long) price), WIDTH);
                 // Those at the ends would be cut
@@ -162,29 +162,11 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
         // Round quantities; one at the top would be cut
         private static List<QtyTick> qtyTicks(Scale scale) {
             var ticks = new ArrayList<QtyTick>();
-            double step = roundStep(scale.top() / 4);
+            double step = Rounding.step(scale.top() / 4);
             for (double qty = step; qty <= scale.top() * 0.9; qty += step) {
                 ticks.add(new QtyTick(Format.number((long) qty), percent(qty, scale.top())));
             }
             return ticks;
-        }
-
-        // The first of 1, 2, 5, 10, 20, 50... that is not less
-        private static double roundStep(double atLeast) {
-            for (double power = 1; ; power *= 10) {
-                for (int factor : new int[] {1, 2, 5}) {
-                    if (factor * power >= atLeast) return factor * power;
-                }
-            }
-        }
-
-        private static double roundUp(double atLeast) {
-            for (double power = 1; ; power *= 10) {
-                for (double factor : new double[] {1, 1.5, 2, 3, 4, 5, 6, 8}) {
-                    double value = factor * power;
-                    if (value >= atLeast && value == Math.rint(value)) return value;
-                }
-            }
         }
 
         private record Scale(long low, long high, long maxDepth) {
@@ -194,7 +176,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
 
             // Some room above the deepest side
             double top() {
-                return roundUp(maxDepth * 1.1);
+                return Rounding.up(maxDepth * 1.1);
             }
 
             double y(long depth) {

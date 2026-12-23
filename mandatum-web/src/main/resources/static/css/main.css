@@ -164,11 +164,6 @@ td button { height: 28px; padding: 0 10px; }
 .login p { margin: 0 0 16px; }
 .login .panel { padding: 24px; }
 .login button { justify-content: center; }
-.demo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
-.demo h2 { grid-column: 1 / -1; margin: 0; }
-.demo form { margin: 0; }
-.demo button { width: 100%; height: auto; flex-direction: column; padding: 6px; }
-.demo .muted { font-size: 12px; }
 .exchange-status { font-size: 13px; }
 .exchange-status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--bid); }
 .exchange-status.ask::before { background: var(--ask); }
@@ -210,17 +205,68 @@ td button { height: 28px; padding: 0 10px; }
 p.empty { margin: 0; }
 .levels .empty { padding: 12px 8px; }
 
-/* Depth chart: fixed height whether or not there are orders */
-.depth { position: relative; height: 200px; }
-.depth-plot { position: relative; height: 172px; }
-.depth svg { display: block; width: 100%; height: 100%; }
-.depth-empty { height: 172px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--border); }
+/* Side by side and equally high; the height is the same whether or not there is something to show */
+.charts { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+.charts .panel { display: flex; flex-direction: column; margin: 0; }
+@media (max-width: 900px) {
+    .charts { grid-template-columns: minmax(0, 1fr); }
+}
+.chart-empty { font-size: 14px; flex: 1; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--border); }
+.chart-grid { stroke: #eaecef; vector-effect: non-scaling-stroke; }
+.chart-tip { position: absolute; top: 0; z-index: 2; margin: 0 8px; padding: 8px 10px; display: grid; grid-template-columns: auto auto; gap: 2px 12px;
+             background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+             font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; visibility: hidden; pointer-events: none; }
+.chart-tip dt { color: var(--muted); }
+.chart-tip dd { margin: 0; text-align: right; font-weight: 600; }
+.chart-tip .chart-tip-title { grid-column: 1 / -1; }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+.stats dt { font-size: 12px; color: var(--muted); }
+.stats dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The prices are at the right, in a space as wide as the longest one. Volume has its own scale, below */
+.price-chart { --candles: 200px; --volumes: 48px; display: flex; flex-direction: column; flex: 1; min-height: 288px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.price-plot { position: relative; height: calc(var(--candles) + 12px + var(--volumes)); }
+.price-plot, .time-axis { margin-right: calc(var(--gutter) * 1ch + 10px); }
+.price-plot svg { display: block; width: 100%; }
+.candles { height: var(--candles); }
+.volumes { height: var(--volumes); margin-top: 12px; border-bottom: 1px solid var(--border); }
+.volumes path { fill: #a3abb5; }
+/* Hollow when the price went up and filled when it went down, not only the color */
+.candle-up, .candle-down, .candle-idle { vector-effect: non-scaling-stroke; stroke-width: 1.25; }
+.candle-up { fill: var(--surface); stroke: var(--bid); }
+.candle-down { fill: var(--ask); stroke: var(--ask); }
+.candle-idle { fill: none; stroke: #c5cad1; }
+.chart-last { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+.price-labels { position: absolute; left: 100%; top: 0; height: var(--candles); }
+.price-labels span, .price-labels strong, .volume-label { position: absolute; left: 0; padding: 0 4px; margin-left: 4px; line-height: 16px; white-space: nowrap; }
+.price-labels span, .price-labels strong { transform: translateY(-50%); }
+.price-labels strong { background: var(--text); color: var(--surface); border-radius: 2px; font-weight: 400; }
+.volume-label { left: 100%; bottom: calc(var(--volumes) - 8px); }
+.time-axis { position: relative; height: 28px; font-size: 12px; }
+.time-axis time { position: absolute; bottom: 0; transform: translateX(-50%); white-space: nowrap; }
+.candle-step { position: absolute; top: 0; bottom: 0; }
+.candle-step::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--center); border-left: 1px solid var(--muted); visibility: hidden; }
+.candle-step:hover::before, .candle-step:hover .chart-tip { visibility: visible; }
+.candle-step .chart-tip { left: var(--center); }
+.candle-step-right .chart-tip { left: auto; right: calc(100% - var(--center)); }
+
+.spark svg { display: block; width: 100%; height: 22px; }
+.spark path { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+
+.depth { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 200px; container-type: inline-size; }
+.depth-plot { position: relative; flex: 1; }
+.depth .chart-empty { margin-bottom: 28px; }
+.depth svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Not enough room for every price */
+@container (max-width: 500px) {
+    .depth-prices span:nth-child(even) { display: none; }
+}
 .depth-qtys span { position: absolute; left: 4px; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .depth-prices { position: relative; height: 28px; font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Centered on its price, but moved as needed to not be cut at the ends */
 .depth-prices span { --half: calc(var(--length) * .5ch); position: absolute; bottom: 0; left: clamp(var(--half), var(--x), 100% - var(--half));
                      transform: translateX(-50%); white-space: nowrap; }
-.depth-grid { stroke: #eaecef; vector-effect: non-scaling-stroke; }
 
 /* The level under the pointer: its step, a line at its price up to its depth, and its values beside the line */
 .depth-step { --color: var(--bid); position: absolute; top: 0; bottom: 0; }
@@ -229,13 +275,8 @@ p.empty { margin: 0; }
 .depth-step::after { content: ""; position: absolute; bottom: 0; height: var(--depth); border-left: 2px solid var(--color); }
 .depth-step-bid::after { right: 0; }
 .depth-step-ask::after { left: 0; }
-.depth-step::before, .depth-step::after, .depth-tip { visibility: hidden; pointer-events: none; }
+.depth-step::before, .depth-step::after { visibility: hidden; pointer-events: none; }
 .depth-step:hover::before, .depth-step:hover::after, .depth-step:hover .depth-tip { visibility: visible; }
-.depth-tip { position: absolute; top: 0; z-index: 2; margin: 0 8px; padding: 8px 10px; display: grid; grid-template-columns: auto auto; gap: 2px 12px;
-             background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
-             font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.depth-tip dt { color: var(--muted); }
-.depth-tip dd { margin: 0; text-align: right; font-weight: 600; }
 /* Towards the middle of the chart, so it is never cut */
 .depth-step-bid .depth-tip { left: 100%; }
 .depth-step-bid.depth-step-right .depth-tip { left: auto; right: 0; }
@@ -275,7 +316,7 @@ p.empty { margin: 0; }
     .bids { --columns: minmax(0, 1fr) minmax(0, 1.4fr); }
     .asks { --columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 
-    .depth-prices span:nth-child(even) { display: none; }
+    .time-axis time:nth-child(even) { display: none; }
 
     .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     /* An order's actions are a bar at the bottom of the screen: next to the text there is no room */
@@ -306,7 +347,11 @@ p.empty { margin: 0; }
     .market tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0; border-bottom: 1px solid #eef0f2; }
     .market tbody tr:last-child { border-bottom: 0; }
     .market tbody td { border: 0; padding: 2px 4px; text-align: left !important; }
-    .market tbody td.symbol, .market tbody td.empty { grid-column: 1 / -1; font-weight: 600; }
+    .market tbody td.empty { grid-column: 1 / -1; }
+    .market tbody td.symbol { grid-column: span 2; font-weight: 600; }
+    .market tbody td.change::before { content: "24h "; color: var(--muted); }
+    .market tbody td { order: 1; }
+    .market tbody td.symbol, .market tbody td.change { order: 0; }
     .market tbody td.empty { font-weight: 400; text-align: center !important; }
 
     .market tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }

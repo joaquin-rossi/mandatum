@@ -1,5 +1,6 @@
 package mandatum.internal;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -8,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+import mandatum.Candle;
 import mandatum.ExchangeHistory;
 import mandatum.OrderDetails;
 import mandatum.TradeDetails;
@@ -80,6 +82,20 @@ class MemoryHistory implements ExchangeHistory {
         return last(tradesBySymbol, symbol, limit).stream()
             .flatMap(id -> trade(participant, id).stream())
             .toList();
+    }
+
+    @Override
+    public List<Candle> candles(String symbol, Duration interval, Instant from) {
+        var start = Candles.start(from, interval);
+        var each = last(tradesBySymbol, symbol, Integer.MAX_VALUE).reversed().stream()
+            .map(trades::get)
+            .filter(t -> !t.time().isBefore(start))
+            .map(t -> {
+                long price = t.match().fill().price();
+                return new Candle(t.time(), price, price, price, price, t.match().fill().qty(), 1, t.match().tradeId());
+            })
+            .toList();
+        return Candles.join(each, interval);
     }
 
     @Override

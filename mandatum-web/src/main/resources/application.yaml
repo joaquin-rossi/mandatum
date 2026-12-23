@@ -17,11 +17,6 @@ spring:
       initialize-schema: always
 
 mandatum:
-  # Offered on the login page, for local use: remove them anywhere else
-  demo-accounts:
-    - { name: alice, password: alice, role: Trader }
-    - { name: bob, password: bob, role: Trader }
-    - { name: admin, password: admin, role: Admin }
   server:
     url: http://localhost:8080
     # Technical user used to follow market data for all web users

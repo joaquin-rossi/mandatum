@@ -1,5 +1,7 @@
 package mandatum;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,6 +17,9 @@ public interface ExchangeHistory {
 
     // Newest first
     List<TradeDetails> trades(String participant, String symbol, int limit);
+
+    // One per interval with trades, oldest first, from the one that includes the given time. Whole minutes.
+    List<Candle> candles(String symbol, Duration interval, Instant from);
 
     // The participant's own events in every symbol, newest first
     List<OrderDetails.Change> events(String participant, int limit);
