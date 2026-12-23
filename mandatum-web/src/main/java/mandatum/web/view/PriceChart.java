@@ -6,87 +6,78 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import mandatum.web.client.Candle;
 import mandatum.web.client.ChartRange;
 
-// Candles and volume as SVG paths, in a box as wide as the number of candles and 100 high.
-// change: from the first trade of the range to the last. up and down: the candles that closed at or above
-// their open, and the others; idle: where nothing traded, the price before. gutter: characters of the longest price.
+// The last price of each interval as a line, and the volume as bars, both SVG paths in a box as wide as the
+// number of intervals and 100 high. change: from the first trade of the range to the last.
+// gutter: characters of the longest price.
 public record PriceChart(ChartRange range, boolean empty, String change, String changePercent, int direction,
-                         Long high, Long low, long volume, String up, String down, String idle, String volumes, String topVolume,
-                         List<Step> steps, List<PriceTick> prices, List<TimeTick> times, Long last, double lastTop, int gutter) {
-    // The part of the chart that shows a candle when hovered: wider than it if there is room. In percentages;
-    // center: of the candle, within the part
-    public record Step(Candle candle, double left, double width, double center, boolean right) {}
+                         Long high, Long low, long volume, String line, String area, String volumes,
+                         List<Point> points, List<PriceTick> prices, List<TimeTick> times, Long last, double lastTop, int gutter) {
+    // An interval, from the first with trades; without trades, the price is the one before. In percentages;
+    // right: whether it is on the right half
+    public record Point(Instant start, long price, long qty, long trades, double left, double width, double top, boolean right) {}
     // labeled: not when the last price is written over it
     public record PriceTick(String price, double top, boolean labeled) {}
     public record TimeTick(Instant time, double left) {}
 
-    private static final double BODY = 0.6, MARGIN = (1 - BODY) / 2;
+    private static final double BAR = 0.6, MARGIN = (1 - BAR) / 2;
 
     public static PriceChart of(List<Candle> candles, ChartRange range, Instant now) {
-        int count = range.count();
         var from = range.from(now);
         var times = times(range, from);
         if (candles.isEmpty()) {
-            return new PriceChart(range, true, null, null, 0, null, null, 0, "", "", "", "", "", List.of(), List.of(), times, null, 0, 0);
+            return new PriceChart(range, true, null, null, 0, null, null, 0, "", "", "", List.of(), List.of(), times, null, 0, 0);
         }
 
         long high = candles.stream().mapToLong(Candle::high).max().orElseThrow();
         long low = candles.stream().mapToLong(Candle::low).min().orElseThrow();
         long volume = candles.stream().mapToLong(Candle::qty).sum();
         long open = candles.getFirst().open(), last = candles.getLast().close();
-        var y = Scale.of(low, high);
+        var y = Scale.of(candles.stream().mapToLong(Candle::close).min().orElseThrow(), candles.stream().mapToLong(Candle::close).max().orElseThrow());
         double topVolume = Rounding.up(candles.stream().mapToLong(Candle::qty).max().orElseThrow());
 
-        var paths = new Paths();
-        int next = -1;
-        long close = 0;
-        for (var c : candles) {
-            int i = index(c, from, range);
-            for (int idle = next; idle >= 0 && idle < i; idle++) paths.idle(idle, y.top(close));
-            paths.candle(i, c, y, topVolume);
-            next = i + 1;
-            close = c.close();
+        var points = points(candles, range, from, y);
+        int first = range.count() - points.size();
+        var line = new StringBuilder("M" + first + "," + points.getFirst().top());
+        var volumes = new StringBuilder();
+        for (int n = 0; n < points.size(); n++) {
+            var p = points.get(n);
+            line.append("L").append(first + n + 0.5).append(",").append(p.top());
+            if (p.qty() > 0) {
+                volumes.append("M").append(first + n + MARGIN).append(",100h").append(BAR)
+                    .append("V").append(round(100 - p.qty() * 100 / topVolume)).append("h-").append(BAR).append("z");
+            }
         }
-        for (int idle = next; idle < count; idle++) paths.idle(idle, y.top(close));
+        line.append("H").append(range.count());
 
-        return new PriceChart(range, false, signed(last - open), percent(open, last), Long.signum(last - open), high, low, volume,
-            paths.up.toString(), paths.down.toString(), paths.idle.toString(), paths.volume.toString(), Format.number((long) topVolume),
-            steps(candles, from, range), y.ticks(last), times, last, y.top(last),
-            Math.max(Format.number((long) y.high).length(), Format.number((long) topVolume).length()));
+        return new PriceChart(range, false, (last > open ? "+" : "") + Format.number(last - open), percent(open, last), Long.signum(last - open),
+            high, low, volume, line.toString(), line + "V100H" + first + "z", volumes.toString(),
+            points, y.ticks(last), times, last, y.top(last), Format.number((long) y.high).length());
     }
 
-    private static int index(Candle candle, Instant from, ChartRange range) {
-        return (int) Duration.between(from, candle.start()).dividedBy(range.getInterval());
-    }
-
-    private static String signed(long value) {
-        return (value > 0 ? "+" : "") + Format.number(value);
+    private static List<Point> points(List<Candle> candles, ChartRange range, Instant from, Scale y) {
+        double count = range.count();
+        var points = new ArrayList<Point>();
+        int next = 0;
+        Candle last = null;
+        for (int i = 0; i < range.count(); i++) {
+            var start = from.plus(range.getInterval().multipliedBy(i));
+            boolean traded = next < candles.size() && candles.get(next).start().equals(start);
+            if (traded) last = candles.get(next++);
+            if (last == null) continue;
+            points.add(new Point(start, last.close(), traded ? last.qty() : 0, traded ? last.trades() : 0,
+                round(i * 100 / count), round(100 / count), y.top(last.close()), i >= count / 2));
+        }
+        return points;
     }
 
     static String percent(long from, long to) {
         var percent = BigDecimal.valueOf(to).subtract(BigDecimal.valueOf(from)).movePointRight(2)
             .divide(BigDecimal.valueOf(from), 2, RoundingMode.HALF_UP);
         return (percent.signum() > 0 ? "+" : "") + percent.toPlainString() + "%";
-    }
-
-    private static List<Step> steps(List<Candle> candles, Instant from, ChartRange range) {
-        double count = range.count();
-        var steps = new ArrayList<Step>();
-        for (int n = 0; n < candles.size(); n++) {
-            int i = index(candles.get(n), from, range);
-            // Up to the middle of the space to the next one, if it is not far
-            double left = n == 0 ? i - 1 : Math.max(i - 1, (index(candles.get(n - 1), from, range) + 1 + i) / 2.0);
-            double right = n == candles.size() - 1 ? i + 2 : Math.min(i + 2, (i + 1 + index(candles.get(n + 1), from, range)) / 2.0);
-            left = Math.max(0, left);
-            right = Math.min(count, right);
-            steps.add(new Step(candles.get(n), round(left * 100 / count), round((right - left) * 100 / count),
-                round((i + 0.5 - left) * 100 / (right - left)), i >= count / 2));
-        }
-        return steps;
     }
 
     private static List<TimeTick> times(ChartRange range, Instant from) {
@@ -124,28 +115,6 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
                 ticks.add(new PriceTick(Format.number((long) price), top(price), Math.abs(top(price) - top(last)) > 8));
             }
             return ticks;
-        }
-    }
-
-    private static class Paths {
-        private final StringBuilder up = new StringBuilder(), down = new StringBuilder(), idle = new StringBuilder(), volume = new StringBuilder();
-
-        // The wick is only outside the body, which is hollow in those that went up
-        void candle(int i, Candle c, Scale y, double topVolume) {
-            double top = y.top(Math.max(c.open(), c.close())), bottom = y.top(Math.min(c.open(), c.close()));
-            var path = c.close() >= c.open() ? up : down;
-            append(path, "M%s,%sV%s", i + 0.5, y.top(c.high()), top);
-            append(path, "M%s,%sV%s", i + 0.5, bottom, y.top(c.low()));
-            append(path, "M%s,%sh%sV%sh-%sz", i + MARGIN, top, BODY, bottom, BODY);
-            append(volume, "M%s,100h%sV%sh-%sz", i + MARGIN, BODY, round(100 - c.qty() * 100 / topVolume), BODY);
-        }
-
-        void idle(int i, double y) {
-            append(idle, "M%s,%sh%s", i + MARGIN, y, BODY);
-        }
-
-        private static void append(StringBuilder path, String format, Object... values) {
-            path.append(String.format(Locale.ROOT, format, values));
         }
     }
 }

@@ -64,10 +64,13 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .tabs { display: none; }
+.columns { margin-bottom: 16px; }
 .columns .panel { margin-bottom: 0; }
 .book { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 800px) {
     .columns { grid-template-columns: minmax(0, 1fr); }
+    /* Its height is fixed, unlike the book's */
+    .depth-panel { order: -1; }
     .tabs { display: flex; gap: 16px; margin-bottom: 12px; }
     .tabs label { display: block; padding: 6px 0; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; }
     .tabs label:has(:checked) { color: var(--text); border-color: var(--accent); }
@@ -213,12 +216,6 @@ td button { height: 28px; padding: 0 10px; }
 p.empty { margin: 0; }
 .levels .empty { padding: 12px 8px; }
 
-/* Side by side and equally high; the height is the same whether or not there is something to show */
-.charts { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
-.charts .panel { display: flex; flex-direction: column; margin: 0; }
-@media (max-width: 900px) {
-    .charts { grid-template-columns: minmax(0, 1fr); }
-}
 .chart-empty { font-size: 14px; flex: 1; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--border); }
 .chart-grid { stroke: #eaecef; vector-effect: non-scaling-stroke; }
 .chart-tip { position: absolute; top: 0; z-index: 2; margin: 0 8px; padding: 8px 10px; display: grid; grid-template-columns: auto auto; gap: 2px 12px;
@@ -232,37 +229,36 @@ p.empty { margin: 0; }
 .stats dt { font-size: 12px; color: var(--muted); }
 .stats dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The prices are at the right, in a space as wide as the longest one. Volume has its own scale, below */
-.price-chart { --candles: 200px; --volumes: 48px; display: flex; flex-direction: column; flex: 1; min-height: 288px; font-size: 11px; font-variant-numeric: tabular-nums; }
-.price-plot { position: relative; height: calc(var(--candles) + 12px + var(--volumes)); }
+/* The prices are at the right, in a space as wide as the longest one. Volume has its own scale, below, read by hovering */
+.price-chart { --prices: 220px; --volumes: 48px; display: flex; flex-direction: column; height: 308px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.price-plot { position: relative; height: calc(var(--prices) + 12px + var(--volumes)); }
 .price-plot, .time-axis { margin-right: calc(var(--gutter) * 1ch + 10px); }
 .price-plot svg { display: block; width: 100%; }
-.candles { height: var(--candles); }
+.prices { height: var(--prices); }
 .volumes { height: var(--volumes); margin-top: 12px; border-bottom: 1px solid var(--border); }
 .volumes path { fill: #a3abb5; }
-/* Hollow when the price went up and filled when it went down, not only the color */
-.candle-up, .candle-down, .candle-idle { vector-effect: non-scaling-stroke; stroke-width: 1.25; }
-.candle-up { fill: var(--surface); stroke: var(--bid); }
-.candle-down { fill: var(--ask); stroke: var(--ask); }
-.candle-idle { fill: none; stroke: #c5cad1; }
+.price-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.price-area { fill: var(--accent); opacity: .08; }
 .chart-last { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
-.price-labels { position: absolute; left: 100%; top: 0; height: var(--candles); }
-.price-labels span, .price-labels strong, .volume-label { position: absolute; left: 0; padding: 0 4px; margin-left: 4px; line-height: 16px; white-space: nowrap; }
+.price-labels { position: absolute; left: 100%; top: 0; height: var(--prices); }
+.price-labels span, .price-labels strong { position: absolute; left: 0; padding: 0 4px; margin-left: 4px; line-height: 16px; white-space: nowrap; }
 .price-labels span, .price-labels strong { transform: translateY(-50%); }
 .price-labels strong { background: var(--text); color: var(--surface); border-radius: 2px; font-weight: 400; }
-.volume-label { left: 100%; bottom: calc(var(--volumes) - 8px); }
 .time-axis { position: relative; height: 28px; font-size: 12px; }
 .time-axis time { position: absolute; bottom: 0; transform: translateX(-50%); white-space: nowrap; }
-.candle-step { position: absolute; top: 0; bottom: 0; }
-.candle-step::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--center); border-left: 1px solid var(--muted); visibility: hidden; }
-.candle-step:hover::before, .candle-step:hover .chart-tip { visibility: visible; }
-.candle-step .chart-tip { left: var(--center); }
-.candle-step-right .chart-tip { left: auto; right: calc(100% - var(--center)); }
+/* The point of the line under the pointer */
+.price-step { position: absolute; top: 0; bottom: 0; }
+.price-step::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--muted); visibility: hidden; }
+.price-step::after { content: ""; position: absolute; left: 50%; top: calc(var(--top) * var(--prices) / 100); width: 8px; height: 8px; transform: translate(-50%, -50%);
+                     border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); visibility: hidden; }
+.price-step:hover::before, .price-step:hover::after, .price-step:hover .chart-tip { visibility: visible; }
+.price-step .chart-tip { left: 50%; }
+.price-step-right .chart-tip { left: auto; right: 50%; }
 
 .spark svg { display: block; width: 100%; height: 22px; }
 .spark path { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 
-.depth { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 200px; container-type: inline-size; }
+.depth { position: relative; display: flex; flex-direction: column; height: 300px; container-type: inline-size; }
 .depth-plot { position: relative; flex: 1; }
 .depth .chart-empty { margin-bottom: 28px; }
 .depth svg { position: absolute; inset: 0; width: 100%; height: 100%; }
