@@ -2,11 +2,10 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('Order #' + ${details.orderId})}"></head>
 <body>
-<header th:replace="~{fragments/layout :: header('trading')}"></header>
+<header th:replace="~{fragments/layout :: header('trading', true)}"></header>
 <main class="page" th:with="self='/trading/orders/' + ${details.orderId}">
     <div class="page-title">
         <h1><a th:href="@{/trading}" class="crumb">Trading</a> / <span th:text="'Order #' + ${details.orderId}">Order #1</span></h1>
-        <div th:replace="~{fragments/layout :: refresh(@{${self}})}"></div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 

@@ -2,17 +2,10 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('Trading')}"></head>
 <body>
-<header th:replace="~{fragments/layout :: header('trading')}"></header>
+<header th:replace="~{fragments/layout :: header('trading', true)}"></header>
 <main class="page">
     <div class="page-title">
         <h1>Trading</h1>
-        <div class="title-actions">
-            <div class="status-slot" data-live="status">
-                <span class="status" th:classappend="${unavailable == null} ? 'status-ok' : 'status-error'"
-                      th:text="${unavailable ?: 'Connected'}">Connected</span>
-            </div>
-            <div th:replace="~{fragments/layout :: refresh(@{/trading})}"></div>
-        </div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 

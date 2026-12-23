@@ -9,13 +9,19 @@
     <script defer th:src="@{/js/live.js}"></script>
 </head>
 <body>
-<header th:fragment="header(active)" class="topbar">
+<header th:fragment="header(active, live)" class="topbar">
     <div class="topbar-inner">
         <a class="brand" th:href="@{/}">Mandatum</a>
         <nav>
             <a th:href="@{/}" th:classappend="${active == 'market'} ? 'active'" th:attrappend="aria-current=${active == 'market'} ? 'page'">Market</a>
             <a th:if="${user.trader}" th:href="@{/trading}" th:classappend="${active == 'trading'} ? 'active'" th:attrappend="aria-current=${active == 'trading'} ? 'page'">Trading</a>
         </nav>
+        <!-- When the data is from. live.js keeps it up to date; without scripts there is a button -->
+        <div th:if="${live}" class="as-of" data-live="as-of">
+            <span th:if="${unavailable}" class="as-of-error" th:title="${unavailable}"><span class="as-of-label">Exchange </span>unavailable</span>
+            <span th:unless="${unavailable}"><span class="as-of-label">As of </span><span th:text="${#temporals.format(#temporals.createNow(), 'HH:mm:ss')}">10:00:00</span></span>
+            <noscript><a href="" class="button">Refresh</a></noscript>
+        </div>
         <div class="account">
             <span class="muted" th:text="${user.name}">alice</span>
             <form th:action="@{/logout}" method="post">
@@ -24,11 +30,6 @@
         </div>
     </div>
 </header>
-<!-- When the data is from. live.js keeps it up to date; without scripts there is a button -->
-<div th:fragment="refresh(url)" class="refresh">
-    <span class="as-of muted" data-live="as-of" th:text="'As of ' + ${#temporals.format(#temporals.createNow(), 'HH:mm:ss')}">As of 10:00:00</span>
-    <noscript><a th:href="${url}" class="button">Refresh</a></noscript>
-</div>
 <!-- Floating over the page, so showing them does not move the layout -->
 <div th:fragment="messages" class="toasts" role="status" aria-live="polite">
     <div th:if="${notice}" class="toast" th:classappend="${notice.error} ? 'toast-error' : 'toast-ok'"><span th:text="${notice.before}"></span><a

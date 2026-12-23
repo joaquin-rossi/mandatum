@@ -2,11 +2,10 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head(${book.symbol})}"></head>
 <body>
-<header th:replace="~{fragments/layout :: header('market')}"></header>
+<header th:replace="~{fragments/layout :: header('market', true)}"></header>
 <main class="page">
     <div class="page-title">
         <h1><a th:href="@{/}" class="crumb">Market</a> / <span th:text="${book.symbol}">SPY</span></h1>
-        <div th:replace="~{fragments/layout :: refresh(@{/market/{s}(s=${book.symbol})})}"></div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
