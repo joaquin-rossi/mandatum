@@ -6,7 +6,6 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 
 import mandatum.web.WebUser;
 
-// Attributes every page uses
 @ControllerAdvice
 public class WebModel {
     @ModelAttribute("user")

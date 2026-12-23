@@ -12,7 +12,7 @@ public interface TraderConnection extends AutoCloseable {
 
     boolean reduce(String symbol, long orderId, long newQty);
 
-    // Closes the connection and stops its subscriptions. Orders on the book are kept.
+    // Orders on the book are kept.
     void disconnect();
 
     @Override

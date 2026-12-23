@@ -23,13 +23,11 @@ import mandatum.web.WebProperties;
 
 import lombok.RequiredArgsConstructor;
 
-// Request/response calls to mandatum-server
 @Component
 @RequiredArgsConstructor
 public class MandatumClient {
     public record TokenResponse(String token, Instant expiresAt, String name, List<String> roles) {}
 
-    // selfTrades: the user's older orders that were canceled because this one would have traded with them
     public record SubmitResponse(long orderId, List<Long> selfTrades) {}
 
     public static class UnauthorizedException extends RuntimeException {}
@@ -93,7 +91,6 @@ public class MandatumClient {
             .method(method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
     }
 
-    // Oldest first
     public List<OpenOrder> openOrders(String token) {
         var orders = new ArrayList<OpenOrder>();
         for (var o : mapper.readTree(get(token, "/orders").orElseThrow())) {
@@ -112,14 +109,12 @@ public class MandatumClient {
         return get(token, "/trades/" + tradeId).map(body -> mapper.readValue(body, TradeInfo.class));
     }
 
-    // Newest first
     public List<TradeInfo> trades(String token, String symbol, int limit) {
         return get(token, "/symbols/" + symbol + "/trades?limit=" + limit)
             .map(body -> List.of(mapper.readValue(body, TradeInfo[].class)))
             .orElse(List.of());
     }
 
-    // The user's own events, newest first
     public List<TraderEventLine> activity(String token) {
         var lines = new ArrayList<TraderEventLine>();
         for (var change : mapper.readTree(get(token, "/activity").orElseThrow())) {

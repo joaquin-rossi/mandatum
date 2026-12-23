@@ -10,7 +10,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record MandatumProperties(
     List<User> users,
     Duration tokenTtl,
-    // Where the database is
     Path dataDir
 ) {
     public MandatumProperties {

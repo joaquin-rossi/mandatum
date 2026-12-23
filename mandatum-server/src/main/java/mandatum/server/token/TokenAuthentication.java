@@ -3,7 +3,6 @@ package mandatum.server.token;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
-// A request authenticated with a bearer token
 public class TokenAuthentication extends AbstractAuthenticationToken {
     private final Tokens.Token token;
 

@@ -4,7 +4,6 @@ server:
 spring:
   mvc:
     problemdetails:
-      # Every error tells its reason in "detail"
       enabled: true
   lifecycle:
     # Event streams never end by themselves: do not wait long for them when stopping

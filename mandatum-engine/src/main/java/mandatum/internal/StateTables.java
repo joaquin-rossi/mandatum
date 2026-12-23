@@ -30,7 +30,6 @@ class StateTables {
             remaining INTEGER NOT NULL
         )""",
         "CREATE INDEX IF NOT EXISTS open_order_participant ON open_order (participant, order_id)",
-        // A single row
         """
         CREATE TABLE IF NOT EXISTS next_id (
             order_id INTEGER NOT NULL,

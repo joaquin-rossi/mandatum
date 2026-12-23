@@ -23,7 +23,6 @@ import mandatum.RejectReason;
 import mandatum.Side;
 
 class BookTest {
-    // The events of the last operation
     private final List<BookEvent> events = new ArrayList<>();
     private final AtomicLong tradeIds = new AtomicLong();
     private final Book book = new Book("SPY", tradeIds::getAndIncrement, operation -> {

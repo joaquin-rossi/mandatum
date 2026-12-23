@@ -12,7 +12,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import lombok.RequiredArgsConstructor;
 
-// Authenticates "Authorization: Bearer <token>" requests; an unknown or expired token is a 401
+// An unknown or expired token is a 401
 @RequiredArgsConstructor
 public class BearerTokenFilter extends OncePerRequestFilter {
     private static final String PREFIX = "Bearer ";

@@ -64,7 +64,6 @@ class SqliteJournalTest {
         }
     }
 
-    // Every open order in its place, as the exchange has it in memory
     private static Map<String, List<BookEvent.Rested>> books(Exchange exchange) {
         var books = new HashMap<String, List<BookEvent.Rested>>();
         for (var book : ((ExchangeImpl) exchange).books()) books.put(book.symbol(), book.restingOrders());
@@ -280,7 +279,6 @@ class SqliteJournalTest {
 
         assertTrue(error.getMessage().contains("on Other OS"), error.getMessage());
         assertFalse(Files.exists(file));
-        // Still held
         assertEquals("Other OS", Files.readString(lock));
     }
 

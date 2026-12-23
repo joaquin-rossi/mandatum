@@ -193,7 +193,6 @@ class ExchangeTest {
         assertEquals(2, toFirst.size());
         assertEquals(toFirst, toSecond);
 
-        // Closing one does not affect the other
         second.close();
         assertTrue(alice.cancel("SPY", id));
         assertEquals(3, toFirst.size());

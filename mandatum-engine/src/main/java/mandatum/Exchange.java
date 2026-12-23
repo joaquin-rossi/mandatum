@@ -23,7 +23,6 @@ public interface Exchange extends AutoCloseable {
 
     ExchangeHistory history();
 
-    // In the order they were created
     List<String> symbols();
 
     TraderConnection connectTrader(String participant);
@@ -40,7 +39,7 @@ public interface Exchange extends AutoCloseable {
         return subscribeSymbol(symbol, Set.<Class<? extends SymbolEvent>>of(type), event -> listener.accept(type.cast(event)));
     }
 
-    // Waits until everything is recorded; an exchange opened from a file accepts no more operations
+    // Waits until everything is recorded
     @Override
     void close();
 }

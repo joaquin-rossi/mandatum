@@ -14,7 +14,7 @@ import mandatum.TraderEvent;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
-// What happened to one order, built from its events. Written by one thread and read by any other.
+// Written by one thread and read by any other.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class OrderHistory {
     private final String participant;

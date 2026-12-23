@@ -7,7 +7,6 @@ import java.util.List;
 
 import mandatum.web.client.MarketData;
 
-// What the symbol page shows of the order book: levels with volume bars, spread and depth chart
 public record BookView(List<Row> bids, List<Row> asks, String spread, String spreadPercent, String mid, DepthChart chart) {
     // bar: the level's quantity as a percentage of the largest level on either side
     public record Row(long price, long qty, long total, int bar) {}

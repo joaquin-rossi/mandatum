@@ -36,7 +36,6 @@ public class HistoryController {
     private final ExchangeHistory history;
     private final EventJson json;
 
-    // The user's orders on the books, oldest first
     @GetMapping("/orders")
     public List<TraderEvent.Open> openOrders(Principal principal) {
         return history.openOrders(principal.getName());
@@ -53,14 +52,12 @@ public class HistoryController {
         return ResponseEntity.of(history.trade(principal.getName(), tradeId));
     }
 
-    // Newest first
     @GetMapping("/symbols/{symbol}/trades")
     public List<TradeDetails> trades(@PathVariable String symbol, @RequestParam(defaultValue = "20") int limit, Principal principal) {
         if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
         return history.trades(principal.getName(), symbol, Math.clamp(limit, 1, MAX_LIMIT));
     }
 
-    // The user's own events, newest first
     @GetMapping("/activity")
     public List<ChangeResponse> activity(@RequestParam(defaultValue = "50") int limit, Principal principal) {
         return responses(history.events(principal.getName(), Math.clamp(limit, 1, MAX_LIMIT)));

@@ -17,7 +17,6 @@ interface Journal extends AutoCloseable {
         static final State EMPTY = new State(List.of(), List.of(), 0, 0);
     }
 
-    // The state when it was opened
     State recovered();
 
     // Includes each entry before what follows it runs
@@ -30,7 +29,6 @@ interface Journal extends AutoCloseable {
     // Must be called without holding any lock. Fails if it could not be recorded.
     void await(CompletableFuture<Void> done);
 
-    // Fails when entries can no longer be recorded
     void check();
 
     @Override

@@ -23,7 +23,6 @@ import lombok.RequiredArgsConstructor;
 class Book {
     // The operation is done in the book, but it must not be confirmed until it is recorded
     record Result(boolean ok, CompletableFuture<Void> recorded) {}
-    // selfTrades: the owner's older orders that were canceled
     record Submission(List<Long> selfTrades, CompletableFuture<Void> recorded) {}
 
     private final String symbol;
@@ -47,8 +46,7 @@ class Book {
         var selfTrades = new ArrayList<Long>();
         var touchedPrices = new LinkedHashSet<Long>();
 
-        // 1. Match while there is quantity left and the price crosses. A participant never trades with
-        // themselves: their older order is canceled instead, and the matching goes on
+        // A participant never trades with themselves: their older order is canceled instead, and the matching goes on
         while (qty > 0 && !opposite.isEmpty()) {
             var best = opposite.firstEntry();
             long bestPrice = best.getKey();
@@ -83,14 +81,12 @@ class Book {
             if (bookOrder.getRemaining() == 0) remove(bookOrder);
         }
 
-        // 2. Rest the remaining quantity on the book
         BookEvent.Rested rested = null;
         if (qty > 0) {
             add(new BookOrder(owner, orderId, side, price, qty));
             rested = new BookEvent.Rested(symbol, owner, orderId, side, new PriceQty(price, qty));
         }
 
-        // 3. After the submit and the matches, notify the rest and the final state of each touched level
         if (rested != null) {
             events.add(rested);
         }

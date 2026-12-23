@@ -32,7 +32,6 @@ public class ErrorHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Missing " + e.getMessage());
     }
 
-    // The exchange is closed or cannot record operations
     @ExceptionHandler(IllegalStateException.class)
     ProblemDetail unavailable(IllegalStateException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());

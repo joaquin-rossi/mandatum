@@ -27,7 +27,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class TradingController {
     // A message about an order, shown as before + link to the order + after
-    // selfTrades: the user's other orders that were canceled because this one would have traded with them
     public record OrderNotice(boolean error, String before, long orderId, String after, List<Long> selfTrades) implements Serializable {
         OrderNotice(boolean error, String before, long orderId, String after) {
             this(error, before, orderId, after, List.of());

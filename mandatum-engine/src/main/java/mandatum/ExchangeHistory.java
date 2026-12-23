@@ -3,7 +3,6 @@ package mandatum;
 import java.util.List;
 import java.util.Optional;
 
-// What happened to past and current orders and trades
 public interface ExchangeHistory {
     // Empty when the order does not exist or belongs to another participant
     Optional<OrderDetails> order(String participant, long orderId);

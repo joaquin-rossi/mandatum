@@ -7,7 +7,7 @@ import mandatum.EventSubscription;
 
 import lombok.RequiredArgsConstructor;
 
-// A registered listener. Equality is by identity, so the same consumer can be subscribed twice.
+// Equality is by identity, so the same consumer can be subscribed twice.
 @RequiredArgsConstructor
 class Listener<E> implements EventSubscription {
     private final Consumer<? super E> consumer;

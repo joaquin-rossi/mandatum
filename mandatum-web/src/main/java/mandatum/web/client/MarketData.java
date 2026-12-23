@@ -97,7 +97,6 @@ public class MarketData {
         private final String symbol;
         private final TreeMap<Long, Long> bids = new TreeMap<>(Comparator.reverseOrder());
         private final TreeMap<Long, Long> asks = new TreeMap<>();
-        // By id, newest first
         private final TreeMap<Long, Trade> trades = new TreeMap<>(Comparator.reverseOrder());
 
         SymbolBook(String symbol) {

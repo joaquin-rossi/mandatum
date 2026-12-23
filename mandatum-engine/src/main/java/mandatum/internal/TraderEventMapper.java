@@ -4,7 +4,6 @@ import java.util.function.BiConsumer;
 
 import mandatum.TraderEvent;
 
-// The trader events of a book event, each with the participant it belongs to
 final class TraderEventMapper {
     private TraderEventMapper() {}
 

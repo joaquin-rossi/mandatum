@@ -114,7 +114,6 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         try {
             session.close(CloseStatus.POLICY_VIOLATION.withReason(reason));
         } catch (IOException e) {
-            // Already closed
         }
     }
 

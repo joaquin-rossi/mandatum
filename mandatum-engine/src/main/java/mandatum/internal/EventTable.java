@@ -14,7 +14,6 @@ import mandatum.PriceQty;
 import mandatum.RejectReason;
 import mandatum.Side;
 
-// The event table: one row per event, in the order they happened. Columns an event does not have are null.
 final class EventTable {
     private static final String CREATE = """
         CREATE TABLE IF NOT EXISTS event (
@@ -35,7 +34,6 @@ final class EventTable {
             book_order_id INTEGER,
             book_remaining INTEGER
         )""";
-    // For SqliteHistory
     private static final String[] INDEXES = {
         "CREATE INDEX IF NOT EXISTS event_order ON event (order_id)",
         "CREATE INDEX IF NOT EXISTS event_book_order ON event (book_order_id) WHERE book_order_id IS NOT NULL",
@@ -120,7 +118,6 @@ final class EventTable {
         void accept(Journal.Entry entry) throws SQLException;
     }
 
-    // One entry per event, in order
     static void readAll(Connection connection, EntryConsumer consumer) throws SQLException {
         try (var statement = connection.createStatement();
              var row = statement.executeQuery("SELECT * FROM event ORDER BY id")) {
