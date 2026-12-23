@@ -112,7 +112,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
         List<PriceTick> ticks(long last) {
             var ticks = new ArrayList<PriceTick>();
             for (double price = low + step; price < high; price += step) {
-                ticks.add(new PriceTick(Format.number((long) price), top(price), Math.abs(top(price) - top(last)) > 8));
+                ticks.add(new PriceTick(Format.number((long) price), top(price), Math.abs(top(price) - top(last)) > 12));
             }
             return ticks;
         }

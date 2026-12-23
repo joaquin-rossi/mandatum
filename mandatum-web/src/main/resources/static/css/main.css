@@ -174,10 +174,12 @@ td button { height: 28px; padding: 0 10px; }
 /* The page could not be updated: the data shown is old */
 .stale .as-of { color: var(--ask); font-weight: 600; }
 
-.login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+/* From a fixed height, so a message below the form does not move it */
+.login-page { display: flex; align-items: flex-start; justify-content: center; min-height: 100vh; padding-top: 28vh; }
 .login { width: 360px; padding: 20px 12px; }
 .login h1 { font-size: 24px; margin-bottom: 16px; }
 .login p { margin: 0 0 16px; }
+.login .panel p { margin: 16px 0 0; }
 .login .panel { padding: 24px; }
 .login button { justify-content: center; }
 
@@ -196,18 +198,20 @@ td button { height: 28px; padding: 0 10px; }
 .spread { display: flex; align-items: baseline; justify-content: center; gap: 16px; height: 32px; margin-bottom: 8px;
           border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); line-height: 30px; font-variant-numeric: tabular-nums; }
 .book { align-items: start; }
-.book-more { margin: 12px 0 0; font-size: 12px; }
 .groups { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 .groups a { margin-left: 8px; padding: 2px 0; }
 .groups a[aria-current] { color: var(--text); border-bottom: 2px solid var(--accent); text-decoration: none; }
 .trades .date { width: 88px; }
 .trades .count-col { width: 72px; }
+.bids { --columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); }
+.asks { --columns: minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1fr); }
 .levels { display: flex; flex-direction: column; }
-.level { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); height: 28px; align-items: center; font-variant-numeric: tabular-nums; }
+.level { position: relative; display: grid; grid-template-columns: var(--columns); height: 28px; align-items: center; font-variant-numeric: tabular-nums; }
 .level span { position: relative; text-align: right; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.level::before { content: ""; position: absolute; right: 0; top: 2px; bottom: 2px; width: var(--bar, 0); }
-.bids .level::before { background: rgba(26, 127, 55, .12); }
-.asks .level::before { background: rgba(196, 48, 43, .12); }
+.level::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: var(--bar, 0); }
+.bids .level::before { right: 0; background: rgba(26, 127, 55, .12); }
+.asks .level::before { left: 0; background: rgba(196, 48, 43, .12); }
+.asks .level span { text-align: left; }
 .level.head { height: 28px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
 .level.head::before { display: none; }
 p.empty { margin: 0; }
@@ -227,7 +231,7 @@ p.empty { margin: 0; }
 .stats dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The prices are at the right, in a space as wide as the longest one. Volume has its own scale, below, read by hovering */
-.price-chart { --prices: 220px; --volumes: 48px; display: flex; flex-direction: column; height: 308px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.price-chart { --prices: 140px; --volumes: 36px; display: flex; flex-direction: column; height: 216px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .price-plot { position: relative; height: calc(var(--prices) + 12px + var(--volumes)); }
 .price-plot, .time-axis { margin-right: calc(var(--gutter) * 1ch + 10px); }
 .price-plot svg { display: block; width: 100%; }
@@ -312,7 +316,8 @@ p.empty { margin: 0; }
     /* The cumulative total is already in the chart; without it large quantities fit */
     .level .total { display: none; }
     .level span { padding: 0 4px; }
-    .level { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+    .bids { --columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+    .asks { --columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 
     .time-axis time:nth-child(even) { display: none; }
 

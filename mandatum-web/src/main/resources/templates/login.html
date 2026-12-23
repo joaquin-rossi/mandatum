@@ -5,9 +5,6 @@
 <main class="login">
     <h1>Mandatum</h1>
     <section class="panel">
-        <!-- One line that says what is going on, rather than a message added to the page -->
-        <p class="login-status" role="status" th:with="failed=${loginError != null or param.expired != null}" th:classappend="${failed} ? 'ask' : 'muted'"
-           th:text="${loginError != null} ? ${loginError} : (${param.expired != null} ? 'Your session has ended. Sign in again.' : (${param.logout != null} ? 'You have signed out.' : 'Sign in with your exchange account.'))"></p>
         <form th:action="@{/login}" method="post" class="stack">
             <label>Username
                 <input type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus>
@@ -17,6 +14,8 @@
             </label>
             <button type="submit" class="primary">Sign in</button>
         </form>
+        <p th:if="${loginError != null or param.expired != null}" class="ask" role="alert" th:text="${loginError} ?: 'Your session has ended. Sign in again.'">Wrong username or password</p>
+        <p th:if="${param.logout != null}" class="muted" role="status">You have signed out.</p>
     </section>
 </main>
 </body>

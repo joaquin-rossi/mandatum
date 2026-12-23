@@ -10,9 +10,9 @@ import java.util.stream.Stream;
 
 import mandatum.web.client.MarketData;
 
-// group: how far apart the levels shown are; groups: the ones to choose from. more: whether there are levels not shown
+// group: how far apart the levels shown are; groups: the ones to choose from
 public record BookView(List<Row> bids, List<Row> asks, String spread, String spreadPercent, String mid, DepthChart chart,
-                       long group, List<Long> groups, boolean more) {
+                       long group, List<Long> groups) {
     private static final int MAX_ROWS = 15;
 
     public record Row(long price, long qty, long total) {}
@@ -32,10 +32,9 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
         }
         var groups = groups(bids, asks);
         if (!groups.contains(group)) group = 1;
-        var shownBids = rows(grouped(depth.bids(), group, false));
-        var shownAsks = rows(grouped(depth.asks(), group, true));
-        return new BookView(shownBids.stream().limit(MAX_ROWS).toList(), shownAsks.stream().limit(MAX_ROWS).toList(),
-            spread, spreadPercent, mid, DepthChart.of(bids, asks), group, groups, shownBids.size() > MAX_ROWS || shownAsks.size() > MAX_ROWS);
+        var shownBids = rows(grouped(depth.bids(), group, false)).stream().limit(MAX_ROWS).toList();
+        var shownAsks = rows(grouped(depth.asks(), group, true)).stream().limit(MAX_ROWS).toList();
+        return new BookView(shownBids, shownAsks, spread, spreadPercent, mid, DepthChart.of(bids, asks), group, groups);
     }
 
     // One by one, and about 0.1%, 1% and 10% of the price
@@ -81,7 +80,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
 
     // Cumulative depth as SVG paths in a 1000 x 200 box; prices grow to the right
     public record DepthChart(boolean empty, String bidArea, String bidLine, String askArea, String askLine,
-                             double spreadX, double spreadWidth, List<Step> steps, List<Tick> ticks, List<QtyTick> qtyTicks, boolean trimmed) {
+                             double spreadX, double spreadWidth, List<Step> steps, List<Tick> ticks, List<QtyTick> qtyTicks) {
         // A level's part of the chart, from its price to the next level's. All in percentages of the chart;
         // right: whether the price is on its right half
         public record Step(String side, long price, long qty, long total, double left, double width, double height, boolean right) {}
@@ -94,7 +93,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
 
         static DepthChart of(List<Row> bids, List<Row> asks) {
             if (bids.isEmpty() && asks.isEmpty()) {
-                return new DepthChart(true, "", "", "", "", 0, 0, List.of(), List.of(), List.of(), false);
+                return new DepthChart(true, "", "", "", "", 0, 0, List.of(), List.of(), List.of());
             }
             // Centered on the mid price and wide enough for every level, but no further than MAX_RANGE:
             // otherwise a single order far away would flatten the rest
@@ -105,9 +104,8 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
                 bids.isEmpty() ? 0 : mid - bids.getLast().price(),
                 asks.isEmpty() ? 0 : asks.getLast().price() - mid);
             double limit = Math.max(MIN_TICKS, Math.max(mid * MAX_RANGE, (bestAsk - bestBid) * 2));
-            boolean trimmed = furthest > limit;
             // In round steps, so the scale does not change each time the book does
-            double range = Rounding.up((trimmed ? limit : furthest) * 1.15 + 1);
+            double range = Rounding.up(Math.min(limit, furthest) * 1.15 + 1);
             double step = Math.max(1, range / 10);
             double center = Math.round(mid / step) * step;
             long low = (long) Math.max(0, Math.floor(center - range));
@@ -129,7 +127,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
             addSteps(hover, "bid", bids, scale, low);
             addSteps(hover, "ask", asks, scale, high);
             return new DepthChart(false, bid.area, bid.line, ask.area, ask.line, spreadX, spreadWidth,
-                hover, ticks(scale), qtyTicks(scale), trimmed);
+                hover, ticks(scale), qtyTicks(scale));
         }
 
         private static void addSteps(List<Step> steps, String side, List<Row> rows, Scale scale, long end) {
