@@ -202,6 +202,7 @@ td button { height: 28px; padding: 0 10px; }
           border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); line-height: 30px; font-variant-numeric: tabular-nums; }
 .book { align-items: start; }
 .groups { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chart-styles { margin-left: 0; }
 .groups a { margin-left: 8px; padding: 2px 0; }
 .groups a[aria-current] { color: var(--text); border-bottom: 2px solid var(--accent); text-decoration: none; }
 .trades .date { width: 88px; }
@@ -243,6 +244,11 @@ p.empty { margin: 0; }
 .volumes path { fill: #a3abb5; }
 .price-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .price-area { fill: var(--accent); opacity: .08; }
+/* The ones that went up are hollow, so it does not depend on the color */
+.candle-up, .candle-down, .candle-idle { vector-effect: non-scaling-stroke; stroke-width: 1.25; }
+.candle-up { fill: var(--surface); stroke: var(--bid); }
+.candle-down { fill: var(--ask); stroke: var(--ask); }
+.candle-idle { fill: none; stroke: #c5cad1; }
 .chart-last { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
 .price-labels { position: absolute; left: 100%; top: 0; height: var(--prices); }
 .price-labels span, .price-labels strong { position: absolute; left: 0; padding: 0 4px; margin-left: 4px; line-height: 16px; white-space: nowrap; }
@@ -255,6 +261,7 @@ p.empty { margin: 0; }
 .price-step::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--muted); visibility: hidden; }
 .price-step::after { content: ""; position: absolute; left: 50%; top: calc(var(--top) * var(--prices) / 100); width: 8px; height: 8px; transform: translate(-50%, -50%);
                      border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); visibility: hidden; }
+.with-candles .price-step::after { display: none; }
 .price-step:hover::before, .price-step:hover::after, .price-step:hover .chart-tip { visibility: visible; }
 .price-step .chart-tip { left: 50%; }
 .price-step-right .chart-tip { left: auto; right: 50%; }

@@ -10,33 +10,36 @@ import java.util.List;
 import mandatum.web.client.Candle;
 import mandatum.web.client.ChartRange;
 
-// The last price of each interval as a line, and the volume as bars, both SVG paths in a box as wide as the
-// number of intervals and 100 high. change: from the first trade of the range to the last.
-// gutter: characters of the longest price.
+// The last price of each interval as a line, or its prices as candles, and the volume as bars. All are SVG paths in
+// a box as wide as the number of intervals and 100 high. change: from the first trade of the range to the last.
+// candles: null when it is a line. gutter: characters of the longest price.
 public record PriceChart(ChartRange range, boolean empty, String change, String changePercent, int direction,
-                         Long high, Long low, long volume, String line, String area, String volumes,
+                         Long high, Long low, long volume, String line, String area, Candles candles, String volumes,
                          List<Point> points, List<PriceTick> prices, List<TimeTick> times, Long last, double lastTop, int gutter) {
+    // up and down: those that closed at or above their open, and the others; idle: where nothing traded
+    public record Candles(String up, String down, String idle) {}
     // An interval, from the first with trades; without trades, the price is the one before. In percentages;
     // right: whether it is on the right half
-    public record Point(Instant start, long price, long qty, long trades, double left, double width, double top, boolean right) {}
+    public record Point(Instant start, long open, long high, long low, long price, long qty, long trades, double left, double width, double top, boolean right) {}
     // labeled: not when the last price is written over it
     public record PriceTick(String price, double top, boolean labeled) {}
     public record TimeTick(Instant time, double left) {}
 
     private static final double BAR = 0.6, MARGIN = (1 - BAR) / 2;
 
-    public static PriceChart of(List<Candle> candles, ChartRange range, Instant now) {
+    public static PriceChart of(List<Candle> candles, ChartRange range, boolean asCandles, Instant now) {
         var from = range.from(now);
         var times = times(range, from);
         if (candles.isEmpty()) {
-            return new PriceChart(range, true, null, null, 0, null, null, 0, "", "", "", List.of(), List.of(), times, null, 0, 0);
+            return new PriceChart(range, true, null, null, 0, null, null, 0, "", "", null, "", List.of(), List.of(), times, null, 0, 0);
         }
 
         long high = candles.stream().mapToLong(Candle::high).max().orElseThrow();
         long low = candles.stream().mapToLong(Candle::low).min().orElseThrow();
         long volume = candles.stream().mapToLong(Candle::qty).sum();
         long open = candles.getFirst().open(), last = candles.getLast().close();
-        var y = Scale.of(candles.stream().mapToLong(Candle::close).min().orElseThrow(), candles.stream().mapToLong(Candle::close).max().orElseThrow());
+        var y = asCandles ? Scale.of(low, high)
+            : Scale.of(candles.stream().mapToLong(Candle::close).min().orElseThrow(), candles.stream().mapToLong(Candle::close).max().orElseThrow());
         double topVolume = Rounding.up(candles.stream().mapToLong(Candle::qty).max().orElseThrow());
 
         var points = points(candles, range, from, y);
@@ -54,7 +57,8 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
         line.append("H").append(range.count());
 
         return new PriceChart(range, false, (last > open ? "+" : "") + Format.number(last - open), percent(open, last), Long.signum(last - open),
-            high, low, volume, line.toString(), line + "V100H" + first + "z", volumes.toString(),
+            high, low, volume, line.toString(), line + "V100H" + first + "z",
+            asCandles ? candles(points, first, y) : null, volumes.toString(),
             points, y.ticks(last), times, last, y.top(last), Format.number((long) y.high).length());
     }
 
@@ -68,10 +72,31 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
             boolean traded = next < candles.size() && candles.get(next).start().equals(start);
             if (traded) last = candles.get(next++);
             if (last == null) continue;
-            points.add(new Point(start, last.close(), traded ? last.qty() : 0, traded ? last.trades() : 0,
-                round(i * 100 / count), round(100 / count), y.top(last.close()), i >= count / 2));
+            long close = last.close();
+            points.add(new Point(start, traded ? last.open() : close, traded ? last.high() : close, traded ? last.low() : close, close,
+                traded ? last.qty() : 0, traded ? last.trades() : 0,
+                round(i * 100 / count), round(100 / count), y.top(close), i >= count / 2));
         }
         return points;
+    }
+
+    // A body from the open to the close, and a line to the highest price and another to the lowest
+    private static Candles candles(List<Point> points, int first, Scale y) {
+        StringBuilder up = new StringBuilder(), down = new StringBuilder(), idle = new StringBuilder();
+        for (int n = 0; n < points.size(); n++) {
+            var p = points.get(n);
+            double left = first + n + MARGIN, center = first + n + 0.5;
+            if (p.qty() == 0) {
+                idle.append("M").append(left).append(",").append(p.top()).append("h").append(BAR);
+                continue;
+            }
+            double top = y.top(Math.max(p.open(), p.price())), bottom = y.top(Math.min(p.open(), p.price()));
+            (p.price() >= p.open() ? up : down)
+                .append("M").append(center).append(",").append(y.top(p.high())).append("V").append(top)
+                .append("M").append(center).append(",").append(bottom).append("V").append(y.top(p.low()))
+                .append("M").append(left).append(",").append(top).append("h").append(BAR).append("V").append(bottom).append("h-").append(BAR).append("z");
+        }
+        return new Candles(up.toString(), down.toString(), idle.toString());
     }
 
     static String percent(long from, long to) {
