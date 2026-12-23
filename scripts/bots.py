@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Two bots that make a market look alive: bot-bid only buys and bot-ask only sells.
 
-They follow a price that walks at random around a center, in calm and in busy periods. Each one keeps orders on its
-side of that price, always adding, reducing and canceling some, and takes the other's when the price goes through
-them or just to trade.
+Between them they act for everybody in a market:
+- Market makers keep orders around the fair price: few at the best prices, more behind them, and walls at round prices.
+- Investors buy or sell for minutes at a time, and push the price as they do.
+- News move the price at once, and bring many trades.
+- Everybody else trades at the best prices, more when others do.
 
     scripts/bots.py [SYMBOL] [--center 100] [--volatility 1] [--rate 100] [--server http://localhost:8080]
 
@@ -15,12 +17,15 @@ import math
 import random
 import time
 from base64 import b64encode
+from collections import defaultdict
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from urllib.parse import urlsplit
 
-ORDERS = 40  # each bot has about this many on the book
-CHANGES_PER_TRADE = 1.5  # orders each bot adds, reduces or cancels for each trade
-TRADES_PER_ORDER = 2  # on average, as an order may take several of the other bot's
+CHANGES_PER_TRADE = 2  # orders added, reduced or canceled for each trade
+LEVEL_QTY = 250  # typical quantity at a price where there are many orders
+ORDER_QTY = 80  # typical quantity of an order that waits on the book
+TRADE_QTY = 25  # typical quantity of one that takes others
+LEVELS = 25  # prices with orders on each side
 MAX_WAIT = 10  # seconds between attempts when the server does not answer
 PULL = 0.01  # part of the way back to the center covered in a minute
 
@@ -69,7 +74,7 @@ class Bot:
         self.symbol, self.side = symbol, side
         self.away = -1 if side == "BUY" else 1  # where its prices are, seen from the fair price
         self.orders = {}  # id -> (price, qty)
-        self.mood = 0.0  # > 0: more orders than usual
+        self.crowds = {}  # price -> how many more orders than usual are there
 
     def refresh(self):
         self.orders = {o["orderId"]: (o["order"]["price"], o["order"]["qty"])
@@ -79,66 +84,86 @@ class Bot:
         order = {"symbol": self.symbol, "side": self.side, "price": max(1, price), "qty": qty}
         self.orders[self.client.send("POST", "/orders", order)["orderId"]] = (price, qty)
 
-    def reduce(self, order_id, price, qty):
+    def reduce(self, order_id, qty):
         # It may have less left by now
         self.client.send("PATCH", f"/orders/{order_id}", {"qty": qty}, ignore=(404, 409, 422))
-        self.orders[order_id] = (price, qty)
+        self.orders[order_id] = (self.orders[order_id][0], qty)
 
     def cancel(self, order_id):
         # It may have been filled in the meantime
         self.client.send("DELETE", f"/orders/{order_id}", ignore=(404, 409))
         del self.orders[order_id]
 
-    def distance(self, price, fair):
-        return (price - fair) * self.away
+    def best(self, market):
+        """The best price that makes sense for its side."""
+        if self.side == "BUY":
+            return max(1, math.floor(market.quoted - market.margin))
+        return max(2, math.floor(market.quoted + market.margin) + 1)
 
-    def stale(self, price, fair):
-        # Not at once: a price just past the fair one may stay for a while
-        return self.distance(price, fair) < -1
+    def passed(self, price, market):
+        return (price - self.best(market)) * self.away < 0
 
-    def withdraw(self, fair, depth):
-        """Cancels what the price left behind or too far away."""
-        for order_id, (price, _) in list(self.orders.items()):
-            if self.stale(price, fair) or self.distance(price, fair) > depth * 6:
-                self.cancel(order_id)
+    def wanted(self, price, market):
+        """The quantity there should be at a price."""
+        distance = max(0, (price - market.quoted) * self.away) / market.depth
+        crowd = drift(self.crowds.get(price, random.gauss(0, 0.5)), 60, 0.09, 0.1)
+        self.crowds[price] = crowd
+        wall = 2.5 if price % market.round == 0 else 1
+        return LEVEL_QTY * wall * math.exp(crowd) * (0.4 + 2 * distance) * math.exp(-distance)
 
-    def change(self, fair, spread, depth):
-        """Adds an order, or reduces or cancels one, whichever takes it closer to as many as it wants."""
-        wanted = ORDERS * math.exp(self.mood)
-        if random.random() < 1 - len(self.orders) / wanted / 2:
-            # Many at the best price, the rest behind
-            distance = 0 if random.random() < 0.3 else random.expovariate(1 / depth)
-            # Larger orders wait further away, and now and then there is a very large one
-            qty = size(20 * (1 + distance / depth)) * (8 if random.random() < 0.02 else 1)
-            self.submit(self.price(fair, spread + distance), qty)
-        elif self.orders:
-            order_id, (price, qty) = random.choice(list(self.orders.items()))
-            if qty > 1 and random.random() < 0.3:
-                self.reduce(order_id, price, random.randint(1, qty - 1))
+    def make(self, market):
+        """Adds, reduces or cancels an order, where the book differs most from what it should be."""
+        levels = defaultdict(list)
+        for order_id, (price, qty) in self.orders.items():
+            levels[price].append((order_id, qty))
+        best = self.best(market)
+        step = max(1, round(market.depth / 5))
+        prices = {best + i * self.away for i in range(4)} | {best + i * step * self.away for i in range(LEVELS)}
+        prices = {p for p in prices | set(levels) if p > 0}
+
+        def missing(price):
+            there = sum(qty for _, qty in levels[price])
+            in_range = not self.passed(price, market) and (price in prices or there)
+            return (self.wanted(price, market) if in_range else 0) - there
+
+        price, gap = max(((p, missing(p)) for p in [best] + random.sample(sorted(prices), min(5, len(prices)))),
+                         key=lambda g: abs(g[1]) * (3 if g[0] == best else 1))
+        if gap > 0:
+            self.submit(price, min(size(ORDER_QTY), max(1, round(gap * 1.5))))
+        else:
+            order_id, qty = random.choice(levels[price])
+            if qty > -gap * 1.5 and qty > 1:
+                self.reduce(order_id, max(1, round(qty + gap)))
             else:
                 self.cancel(order_id)
 
-    def price(self, fair, distance):
-        return math.floor(fair - distance) if self.side == "BUY" else math.ceil(fair + distance)
-
     def take(self, other, qty, limit=None):
-        """Buys (or sells) from the other bot's best orders, no further than limit. What they do not have stays on the book."""
-        price, left = None, qty
-        # Most of the times, only at the best price
-        levels = random.choice((1, 1, 1, 2, 3)) if limit is None else math.inf
-        for p, q in sorted(other.orders.values(), key=lambda o: o[0] * other.away):
-            if p != price:
-                levels -= 1
-            if left <= 0 or levels < 0 or limit is not None and other.distance(p, limit) > 0:
+        """Trades with the other bot's best orders, no further than limit. Returns with how many."""
+        waiting = sorted(other.orders.values(), key=lambda o: o[0] * other.away)
+        if limit is not None:
+            waiting = [o for o in waiting if (o[0] - limit) * other.away <= 0]
+        elif waiting:
+            # Few want more than there is at the best price, and go for the next ones
+            levels = sorted({p for p, _ in waiting}, key=lambda p: p * other.away)[:1 if random.random() < 0.95 else 2]
+            waiting = [o for o in waiting if o[0] in levels]
+        qty = min(qty, sum(q for _, q in waiting))
+        if not qty:
+            return 0
+        left = qty
+        for trades, (price, q) in enumerate(waiting, 1):
+            left -= q
+            if left <= 0:
                 break
-            price, left = p, left - q
-        if price is not None:
-            self.submit(price, qty)
+        self.submit(price, qty)
+        return trades
 
 
 def size(typical):
-    qty = max(1, round(random.lognormvariate(math.log(typical), 0.8)))
-    return round(qty, -1) if qty >= 20 and random.random() < 0.6 else qty
+    """Many small ones and a few very large, in round numbers when they are not that small."""
+    qty = max(1, round(random.lognormvariate(math.log(typical), 1)))
+    if qty >= 100:
+        return round(qty, -2) if random.random() < 0.7 else round(qty, -1)
+    return round(qty, -1) if qty >= 10 and random.random() < 0.7 else qty
 
 
 def drift(value, memory, noise, seconds):
@@ -146,28 +171,60 @@ def drift(value, memory, noise, seconds):
     return value * math.exp(-seconds / memory) + random.gauss(0, noise * math.sqrt(seconds))
 
 
-class Walk:
-    """A random walk that a weak pull keeps around the center.
-
-    Its volatility changes slowly, so calm and busy periods follow each other.
-    """
+class Market:
+    """The fair price and how busy the market is."""
 
     def __init__(self, price, center, volatility):
         self.price, self.center = price, center
+        self.quoted = price  # what the market makers take as the price
         self.volatility = volatility / 100 / math.sqrt(60)  # in a second
-        self.heat = 0.0
-        self.pressure = 0.0  # which side trades more: > 0 buyers
+        self.heat = 0.0  # calm and busy periods, of some minutes
+        self.burst = 0.0  # what follows news and sudden moves, for some seconds
+        self.investors = 0.0  # > 0 when they buy
+        self.news = 0.0  # what is left of its move
+        self.mood = 0.0  # buyers and sellers come in short runs
 
     @property
     def activity(self):
-        return math.exp(self.heat)
+        return math.exp(self.heat - 0.18) * (1 + self.burst)
+
+    @property
+    def margin(self):
+        """How far from the price the best orders are, besides rounding: more when it moves more."""
+        return max(0.0, 0.15 * self.price * self.volatility * math.sqrt(self.activity) - 0.5)
+
+    @property
+    def depth(self):
+        """How far from the price most of the orders are."""
+        return max(3.0, self.price * 0.002)
+
+    @property
+    def round(self):
+        return 5 * 10 ** max(0, math.floor(math.log10(self.depth / 2)))
 
     def move(self, seconds):
-        self.heat = drift(self.heat, 100, 0.085, seconds)
-        self.pressure = drift(self.pressure, 25, 0.14, seconds)
+        self.heat = drift(self.heat, 240, 0.055, seconds)
+        self.burst *= math.exp(-seconds / 12)
+        self.investors = drift(self.investors, 100, 0.14, seconds)
+        self.mood = drift(self.mood, 3, 0.8, seconds)
+        if random.random() < seconds / 600:
+            surprise = random.gauss(0, 2)
+            self.news += surprise * self.volatility * math.sqrt(60)
+            self.burst += abs(surprise)
+
+        news = self.news * (1 - math.exp(-seconds / 4))
+        self.news -= news
         pull = PULL * seconds / 60 * math.log(self.center / self.price)
-        change = random.gauss(0, self.volatility * self.activity * math.sqrt(seconds))
-        self.price = max(2.0, self.price * math.exp(pull + change))
+        investors = 0.06 * self.investors * self.volatility * self.activity * seconds
+        change = random.gauss(0, 0.8 * self.volatility * math.sqrt(self.activity * seconds))
+        self.price = max(2.0, self.price * math.exp(pull + news + investors + change))
+        # They do not change their orders for less than a tick
+        self.quoted = min(max(self.quoted, self.price - 0.4), self.price + 0.4)
+
+    def buyers(self, bid, ask):
+        """The part of the trades that buyers start: more of them the closer the fair price is to the ask."""
+        place = (self.quoted - (bid + ask) / 2) / max(1, ask - bid)
+        return 1 / (1 + math.exp(-(14 * place + 0.4 * self.mood + 0.4 * self.investors)))
 
 
 def last_price(client, symbol):
@@ -179,40 +236,38 @@ def run(args):
     # 409: it already exists
     Client(args.server, "admin").send("POST", f"/admin/symbols/{args.symbol}", ignore=(409,))
     buyer, seller = Bot(args.server, args.symbol, "BUY"), Bot(args.server, args.symbol, "SELL")
-    walk = Walk(last_price(buyer.client, args.symbol) or args.center, args.center, args.volatility)
+    market = Market(last_price(buyer.client, args.symbol) or args.center, args.center, args.volatility)
     buyer.refresh()
     seller.refresh()
-    print(f"{args.symbol} from {walk.price:,.0f}. Ctrl+C to stop")
+    print(f"{args.symbol} from {market.price:,.0f}. Ctrl+C to stop")
 
-    takes, changes = 1 / TRADES_PER_ORDER, CHANGES_PER_TRADE * 2
+    trades_per_take, others = 1.5, 0
     due = time.monotonic()
     while True:
         # One thing at a time, each at its own moment
-        seconds = random.expovariate(args.rate * walk.activity * (takes + changes))
+        takes, changes = 1 / max(0.5, trades_per_take), CHANGES_PER_TRADE
+        seconds = random.expovariate(args.rate * market.activity * (takes + changes))
         due = max(due + seconds, time.monotonic() - 1)
         time.sleep(max(0, due - time.monotonic()))
-        walk.move(seconds)
-        fair = walk.price
-        spread, depth = max(0.5, fair * 0.0002), max(4.0, fair * 0.0015)
+        market.move(seconds)
 
-        # The price went through these orders: part of them trade before their owner withdraws the rest
+        # The price went through these orders: somebody takes what is left of them
         for bot, other in ((buyer, seller), (seller, buyer)):
-            bot.mood = drift(bot.mood, 25, 0.11, seconds)
-            if any(other.stale(price, fair) for price, _ in other.orders.values()):
+            if any(other.passed(price, market) for price, _ in other.orders.values()):
                 other.refresh()
-                stale = sum(qty for price, qty in other.orders.values() if other.stale(price, fair))
-                if stale:
-                    bot.take(other, max(1, round(stale * random.uniform(0.3, 1))), fair)
+                passed = sum(qty for price, qty in other.orders.values() if other.passed(price, market))
+                if passed:
+                    others += bot.take(other, passed, other.best(market) - other.away)
                     other.refresh()
-                other.withdraw(fair, depth)
 
         if random.random() < changes / (takes + changes):
-            random.choice((buyer, seller)).change(fair, spread, depth)
+            random.choice((buyer, seller)).make(market)
         else:
-            buys = random.random() < 1 / (1 + math.exp(-2 * walk.pressure))
+            buys = random.random() < market.buyers(buyer.best(market), seller.best(market))
             bot, other = (buyer, seller) if buys else (seller, buyer)
             other.refresh()
-            bot.take(other, size(25 * walk.activity))
+            trades_per_take += (bot.take(other, size(TRADE_QTY)) + others - trades_per_take) / 500
+            others = 0
 
 
 def main():
