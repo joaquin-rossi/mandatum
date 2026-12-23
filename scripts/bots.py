@@ -5,19 +5,18 @@ They follow a price that walks at random around a center, in calm and in busy pe
 side of that price, always adding, reducing and canceling some, and takes the other's when the price goes through
 them or just to trade.
 
-    scripts/bots.py [SYMBOL] [--center 100] [--volatility 1] [--rate 10] [--server http://localhost:8080]
+    scripts/bots.py [SYMBOL] [--center 100] [--volatility 1] [--rate 100] [--server http://localhost:8080]
 
 Ctrl+C stops them. Their orders stay on the book, and the next run goes on from the last price.
 """
 import argparse
-import http.client
 import json
 import math
 import random
 import time
-import urllib.error
-import urllib.request
 from base64 import b64encode
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from urllib.parse import urlsplit
 
 ORDERS = 40  # each bot has about this many on the book
 CHANGES_PER_TRADE = 1.5  # orders each bot adds, reduces or cancels for each trade
@@ -27,30 +26,38 @@ PULL = 0.01  # part of the way back to the center covered in a minute
 
 
 class Client:
+    """Keeps one connection to the server for all its requests."""
+
     def __init__(self, server, user):
-        self.server = server
+        url = urlsplit(server)
+        self.connection = (HTTPSConnection if url.scheme == "https" else HTTPConnection)(url.netloc, timeout=10)
         self.headers = {"Authorization": "Basic " + b64encode(f"{user}:{user}".encode()).decode(), "Content-Type": "application/json"}
 
     def send(self, method, path, body=None, ignore=()):
         """Waits for the server as long as it takes when it does not answer, a bit more after each attempt."""
         data = None if body is None else json.dumps(body).encode()
-        request = urllib.request.Request(self.server + path, data, self.headers, method=method)
         wait = 0.5
         while True:
+            reused = self.connection.sock is not None
             try:
-                with urllib.request.urlopen(request, timeout=10) as response:
-                    content = response.read()
-                if wait > 0.5:
-                    print("Connected again", flush=True)
-                return json.loads(content) if content else None
-            except urllib.error.HTTPError as e:
-                if e.code in ignore:
-                    return None
-                if e.code < 500:
-                    raise SystemExit(f"{method} {path}: {e.code} {e.read().decode()}")
+                self.connection.request(method, path, data, self.headers)
+                response = self.connection.getresponse()
+                content = response.read()
+                if response.status < 500:
+                    if wait > 0.5:
+                        print("Connected again", flush=True)
+                    if response.status < 400:
+                        return json.loads(content) if content else None
+                    if response.status in ignore:
+                        return None
+                    raise SystemExit(f"{method} {path}: {response.status} {content.decode()}")
+                error = f"{response.status} {response.reason}"
+            except (OSError, HTTPException) as e:
+                self.connection.close()
+                # The server closes a connection that was not used for a while
+                if reused and isinstance(e, ConnectionError):
+                    continue
                 error = e
-            except (OSError, http.client.HTTPException) as e:
-                error = getattr(e, "reason", e)
             print(f"{error}. Trying again in {wait:g} s", flush=True)
             time.sleep(wait)
             wait = min(wait * 2, MAX_WAIT)
@@ -213,7 +220,7 @@ def main():
     parser.add_argument("symbol", nargs="?", default="SPY", help="created if it does not exist (default: %(default)s)")
     parser.add_argument("--center", type=int, default=100, help="the price it stays around (default: %(default)s)")
     parser.add_argument("--volatility", type=float, default=1, help="typical change in a minute, in percent (default: %(default)s)")
-    parser.add_argument("--rate", type=float, default=10, help="typical trades per second (default: %(default)s)")
+    parser.add_argument("--rate", type=float, default=100, help="typical trades per second (default: %(default)s)")
     parser.add_argument("--server", default="http://localhost:8080", help="(default: %(default)s)")
     try:
         run(parser.parse_args())

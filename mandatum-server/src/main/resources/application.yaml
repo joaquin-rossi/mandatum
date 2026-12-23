@@ -1,5 +1,8 @@
 server:
   port: 8080
+  tomcat:
+    # A client keeps its connection for as long as it wants, instead of for 100 requests
+    max-keep-alive-requests: -1
 
 spring:
   mvc:
