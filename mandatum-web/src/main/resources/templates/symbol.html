@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${book.symbol})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('market')}"></header>
+<main class="page">
+    <div class="page-title">
+        <h1><a th:href="@{/}" class="crumb">Market</a> / <span th:text="${book.symbol}">SPY</span></h1>
+        <div th:replace="~{fragments/layout :: refresh(@{/symbols/{s}(s=${book.symbol})})}"></div>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel" th:if="${user.trader}">
+        <h2>New order</h2>
+        <form th:replace="~{fragments/layout :: order-form(${symbols}, ${book.symbol}, '/symbols/' + ${book.symbol})}"></form>
+    </section>
+
+    <section class="panel" data-live="depth">
+        <h2>Depth</h2>
+        <div class="depth" th:with="c=${view.chart}">
+            <div th:if="${c.empty}" class="depth-empty empty">No orders on the book</div>
+            <th:block th:unless="${c.empty}">
+                <span class="depth-max muted" th:text="${@fmt.number(c.maxDepth)}">10</span>
+                <span th:if="${c.trimmed}" class="depth-note muted">Levels far from the mid not shown</span>
+                <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img"
+                     th:attr="aria-label='Cumulative depth, spread ' + (${view.spread} ?: 'n/a')">
+                    <rect class="depth-spread" y="0" height="200" th:attr="x=${c.spreadX},width=${c.spreadWidth}"/>
+                    <path class="depth-bid-area" th:attr="d=${c.bidArea}"/>
+                    <path class="depth-ask-area" th:attr="d=${c.askArea}"/>
+                    <path class="depth-bid-line" th:attr="d=${c.bidLine}"/>
+                    <path class="depth-ask-line" th:attr="d=${c.askLine}"/>
+                    <line class="depth-axis" x1="0" y1="200" x2="1000" y2="200"/>
+                </svg>
+                <div class="depth-labels muted">
+                    <span th:text="${c.lowPrice}">90</span>
+                    <span class="depth-mid" th:style="'left:' + ${c.midPercent} + '%'" th:text="${view.mid} ? 'Mid ' + ${view.mid} : ''"></span>
+                    <span th:text="${c.highPrice}">110</span>
+                </div>
+            </th:block>
+        </div>
+    </section>
+
+    <div class="columns">
+        <section class="panel" data-live="book">
+            <h2>Order book</h2>
+            <!-- Always present, with dashes when a side is empty, so it never moves the levels -->
+            <div class="spread">
+                <span>Spread <strong th:text="${view.spread} ?: '–'">1</strong></span>
+                <span class="muted" th:text="${view.spreadPercent} ?: '–'">0.99%</span>
+                <span>Mid <strong th:text="${view.mid} ?: '–'">100.5</strong></span>
+            </div>
+            <div class="book">
+                <div class="levels bids">
+                    <div class="level head"><span class="total">Total</span><span>Qty</span><span>Bid</span></div>
+                    <div class="level" th:each="r : ${view.bids}" th:data-key="${r.price}" th:style="'--bar:' + ${r.bar} + '%'">
+                        <span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="bid" th:text="${@fmt.number(r.price)}"></span>
+                    </div>
+                    <div th:if="${#lists.isEmpty(view.bids)}" class="empty">No bids</div>
+                </div>
+                <div class="levels asks">
+                    <div class="level head"><span>Ask</span><span>Qty</span><span class="total">Total</span></div>
+                    <div class="level" th:each="r : ${view.asks}" th:data-key="${r.price}" th:style="'--bar:' + ${r.bar} + '%'">
+                        <span class="ask" th:text="${@fmt.number(r.price)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span>
+                    </div>
+                    <div th:if="${#lists.isEmpty(view.asks)}" class="empty">No asks</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel" data-live="trades">
+            <h2>Recent trades</h2>
+            <table class="data">
+                <thead><tr><th>Trade</th><th>Time</th><th class="num">Price</th><th class="num">Qty</th><th class="wide">Aggressor</th></tr></thead>
+                <tbody>
+                <tr th:each="t : ${book.trades}" th:data-key="${t.id}">
+                    <td><a th:href="@{/trades/{id}(id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
+                    <td th:text="${@fmt.time(t.time)}"></td>
+                    <td class="num" th:text="${@fmt.number(t.price)}" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
+                    <td class="num" th:text="${@fmt.number(t.qty)}"></td>
+                    <td class="wide" th:text="${t.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(book.trades)}"><td colspan="5" class="empty">No trades</td></tr>
+                </tbody>
+            </table>
+        </section>
+    </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,169 @@
+package mandatum;
+
+import static mandatum.Side.BUY;
+import static mandatum.Side.SELL;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import mandatum.OrderDetails.Status;
+
+// The same behavior whether it is kept in memory or looked up in the database
+abstract class ExchangeHistoryTest {
+    static class InMemoryTest extends ExchangeHistoryTest {
+        @Override
+        Exchange open() {
+            return Exchange.create();
+        }
+    }
+
+    static class InDatabaseTest extends ExchangeHistoryTest {
+        @TempDir
+        Path dir;
+
+        @Override
+        Exchange open() {
+            return Exchange.open(dir.resolve("test.db"));
+        }
+    }
+
+    private Exchange exchange;
+    private ExchangeHistory history;
+    private TraderConnection alice;
+    private TraderConnection bob;
+
+    abstract Exchange open();
+
+    @BeforeEach
+    void setUp() {
+        exchange = open();
+        history = exchange.history();
+        exchange.admin().createSymbol("SPY");
+        exchange.admin().createSymbol("QQQ");
+        alice = exchange.connectTrader("alice");
+        bob = exchange.connectTrader("bob");
+    }
+
+    @AfterEach
+    void tearDown() {
+        exchange.close();
+    }
+
+    private static Order order(Side side, long price, long qty) {
+        return new Order(side, new PriceQty(price, qty));
+    }
+
+    private static List<TraderEvent> events(List<OrderDetails.Change> changes) {
+        return changes.stream().map(OrderDetails.Change::event).toList();
+    }
+
+    @Test
+    void anOrderKeepsEverythingThatHappenedToIt() {
+        long id = alice.submit("SPY", order(SELL, 100, 10));
+        bob.submit("SPY", order(BUY, 100, 3));
+        alice.reduce("SPY", id, 5);
+        alice.reduce("SPY", id, 99);
+        alice.cancel("SPY", id);
+
+        var details = history.order("alice", id).orElseThrow();
+        assertEquals(Status.CANCELED, details.status());
+        assertEquals(3, details.filled());
+        assertEquals(0, details.remaining());
+        assertEquals(List.of(
+            new TraderEvent.Submitted("SPY", id, order(SELL, 100, 10)),
+            new TraderEvent.Filled("SPY", id, 0, new PriceQty(100, 3), 7),
+            new TraderEvent.Reduced("SPY", id, 5),
+            new TraderEvent.ReduceRejected("SPY", id, 99, RejectReason.INVALID_QTY),
+            new TraderEvent.Canceled("SPY", id, 5, CancelReason.REQUESTED)), events(details.changes()));
+    }
+
+    @Test
+    void orderStatuses() {
+        long open = alice.submit("SPY", order(SELL, 100, 10));
+        long filled = bob.submit("SPY", order(BUY, 100, 3));
+        long rejected = bob.submit("XXX", order(BUY, 100, 3));
+
+        assertEquals(Status.OPEN, history.order("alice", open).orElseThrow().status());
+        assertEquals(7, history.order("alice", open).orElseThrow().remaining());
+        assertEquals(Status.FILLED, history.order("bob", filled).orElseThrow().status());
+        assertEquals(Status.REJECTED, history.order("bob", rejected).orElseThrow().status());
+    }
+
+    @Test
+    void anOrderIsOnlyForItsOwner() {
+        long id = alice.submit("SPY", order(SELL, 100, 10));
+        bob.cancel("SPY", id);
+        alice.cancel("QQQ", id);
+
+        assertEquals(Optional.empty(), history.order("bob", id));
+        assertEquals(Optional.empty(), history.order("alice", 999));
+        assertEquals(1, history.order("alice", id).orElseThrow().changes().size());
+    }
+
+    @Test
+    void aTradeShowsOnlyTheOwnOrders() {
+        long sell = alice.submit("SPY", order(SELL, 100, 10));
+        long buy = bob.submit("SPY", order(BUY, 100, 3));
+
+        var trade = history.trade("alice", 0).orElseThrow();
+        assertEquals(new PriceQty(100, 3), trade.fill());
+        assertEquals(BUY, trade.aggressorSide());
+        assertEquals(List.of(sell), trade.orderIds());
+        assertEquals(List.of(buy), history.trade("bob", 0).orElseThrow().orderIds());
+        assertEquals(List.of(), history.trade("carol", 0).orElseThrow().orderIds());
+        assertEquals(Optional.empty(), history.trade("alice", 1));
+    }
+
+    @Test
+    void tradesOfASymbolNewestFirst() {
+        for (int i = 1; i <= 3; i++) {
+            alice.submit("SPY", order(SELL, 100, i));
+            bob.submit("SPY", order(BUY, 100, i));
+        }
+        alice.submit("QQQ", order(SELL, 50, 9));
+        bob.submit("QQQ", order(BUY, 50, 9));
+
+        assertEquals(List.of(2L, 1L), history.trades("alice", "SPY", 2).stream().map(TradeDetails::tradeId).toList());
+        assertEquals(List.of(3L), history.trades("alice", "QQQ", 20).stream().map(TradeDetails::tradeId).toList());
+        assertEquals(List.of(), history.trades("alice", "XXX", 20));
+    }
+
+    @Test
+    void ownEventsOfEverySymbolNewestFirst() {
+        long first = alice.submit("SPY", order(SELL, 100, 1));
+        long second = alice.submit("QQQ", order(SELL, 50, 1));
+        long buy = bob.submit("SPY", order(BUY, 100, 1));
+        long newer = alice.submit("QQQ", order(BUY, 50, 2));
+
+        var all = List.of(
+            new TraderEvent.Canceled("QQQ", second, 1, CancelReason.SELF_TRADE),
+            new TraderEvent.Submitted("QQQ", newer, order(BUY, 50, 2)),
+            new TraderEvent.Filled("SPY", first, 0, new PriceQty(100, 1), 0),
+            new TraderEvent.Submitted("QQQ", second, order(SELL, 50, 1)),
+            new TraderEvent.Submitted("SPY", first, order(SELL, 100, 1)));
+        assertEquals(all, events(history.events("alice", 50)));
+        assertEquals(all.subList(0, 3), events(history.events("alice", 3)));
+        assertEquals(List.of(
+            new TraderEvent.Filled("SPY", buy, 0, new PriceQty(100, 1), 0),
+            new TraderEvent.Submitted("SPY", buy, order(BUY, 100, 1))), events(history.events("bob", 50)));
+    }
+
+    @Test
+    void anEventIsInTheHistoryWhenItIsNotified() throws Exception {
+        var found = new LinkedBlockingQueue<Boolean>();
+        alice.subscribe(e -> found.add(history.order("alice", e.orderId()).isPresent()));
+        alice.submit("SPY", order(SELL, 100, 1));
+
+        assertTrue(found.poll(5, TimeUnit.SECONDS));
+    }
+}

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Trade #' + ${trade.tradeId})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('market')}"></header>
+<main class="page">
+    <div class="page-title">
+        <h1><a th:href="@{/}" class="crumb">Market</a> / <a th:href="@{/symbols/{s}(s=${trade.symbol})}" class="crumb" th:text="${trade.symbol}">SPY</a>
+            / <span th:text="'Trade #' + ${trade.tradeId}">Trade #1</span></h1>
+    </div>
+
+    <section class="panel">
+        <h2>Details</h2>
+        <dl class="facts">
+            <div><dt>Symbol</dt><dd><a th:href="@{/symbols/{s}(s=${trade.symbol})}" th:text="${trade.symbol}"></a></dd></div>
+            <div><dt>Time</dt><dd th:text="${@fmt.dateTime(trade.time)}"></dd></div>
+            <div><dt>Price</dt><dd th:text="${@fmt.number(trade.fill.price)}"></dd></div>
+            <div><dt>Quantity</dt><dd th:text="${@fmt.number(trade.fill.qty)}"></dd></div>
+            <div><dt>Aggressor</dt><dd th:text="${trade.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${trade.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
+            <div th:if="${user.trader}"><dt>Your orders</dt>
+                <dd><span th:if="${#lists.isEmpty(trade.orderIds)}">–</span>
+                    <a th:each="id : ${trade.orderIds}" class="own-order" th:href="@{/orders/{id}(id=${id})}" th:text="'Order #' + ${id}"></a></dd></div>
+        </dl>
+    </section>
+</main>
+</body>
+</html>

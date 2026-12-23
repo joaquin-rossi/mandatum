@@ -1,0 +1,37 @@
+package mandatum.web.controller;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.server.ResponseStatusException;
+
+import mandatum.web.WebUser;
+import mandatum.web.client.MandatumClient;
+
+import lombok.RequiredArgsConstructor;
+
+@Controller
+@RequiredArgsConstructor
+public class HistoryController {
+    private final MandatumClient server;
+
+    @GetMapping("/orders/{orderId}")
+    String order(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, Model model) {
+        // Not "order", which is what the order form is filled with
+        model.addAttribute("details", server.order(user.getToken(), orderId).orElseThrow(HistoryController::notFound));
+        return "order";
+    }
+
+    @GetMapping("/trades/{tradeId}")
+    String trade(@AuthenticationPrincipal WebUser user, @PathVariable long tradeId, Model model) {
+        model.addAttribute("trade", server.trade(user.getToken(), tradeId).orElseThrow(HistoryController::notFound));
+        return "trade";
+    }
+
+    private static ResponseStatusException notFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+}

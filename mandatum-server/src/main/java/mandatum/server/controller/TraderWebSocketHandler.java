@@ -1,0 +1,130 @@
+package mandatum.server.controller;
+
+import java.io.IOException;
+
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+
+import tools.jackson.databind.json.JsonMapper;
+
+import mandatum.Exchange;
+import mandatum.Order;
+import mandatum.PriceQty;
+import mandatum.Side;
+import mandatum.TraderConnection;
+import mandatum.server.EventJson;
+import mandatum.server.Outbox;
+import mandatum.server.token.TokenAuthentication;
+import mandatum.server.token.Tokens;
+
+import lombok.RequiredArgsConstructor;
+
+// One websocket session = one trader connection. Every message, in both directions,
+// is a JSON object with a "type" field.
+@Component
+@RequiredArgsConstructor
+public class TraderWebSocketHandler extends TextWebSocketHandler {
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = Submit.class, name = "Submit"),
+        @JsonSubTypes.Type(value = Cancel.class, name = "Cancel"),
+        @JsonSubTypes.Type(value = Reduce.class, name = "Reduce"),
+    })
+    sealed interface Command {
+        String requestId();
+    }
+
+    record Submit(String requestId, String symbol, Side side, long price, long qty) implements Command {}
+    record Cancel(String requestId, String symbol, long orderId) implements Command {}
+    record Reduce(String requestId, String symbol, long orderId, long qty) implements Command {}
+
+    record SubmitResult(String requestId, long orderId) {}
+    record CancelResult(String requestId, boolean ok) {}
+    record ReduceResult(String requestId, boolean ok) {}
+    record CommandError(String requestId, String message) {}
+
+    private static final String CONNECTION = "connection";
+    private static final String OUT = "out";
+
+    private final Exchange exchange;
+    private final JsonMapper mapper;
+    private final EventJson json;
+    private final Tokens tokens;
+
+    @Override
+    public void afterConnectionEstablished(WebSocketSession session) throws IOException {
+        TraderConnection connection;
+        try {
+            connection = exchange.connectTrader(session.getPrincipal().getName());
+        } catch (IllegalArgumentException e) {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason(e.getMessage()));
+            return;
+        }
+
+        // Events and results share it, so an operation's events arrive before its result
+        var out = new Outbox<Object>(message -> send(session, message), () -> close(session, "Client gone or too slow"));
+        session.getAttributes().put(CONNECTION, connection);
+        session.getAttributes().put(OUT, out);
+        connection.subscribe(out::add);
+
+        // A session opened with a token ends with it
+        if (session.getPrincipal() instanceof TokenAuthentication t) {
+            tokens.onEnd(t.token().id(), () -> close(session, "Token expired or revoked"));
+        }
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        var connection = (TraderConnection) session.getAttributes().get(CONNECTION);
+        var out = (Outbox<Object>) session.getAttributes().get(OUT);
+        if (connection == null) return;
+
+        Command command;
+        try {
+            command = mapper.readValue(message.getPayload(), Command.class);
+        } catch (RuntimeException e) {
+            out.add(new CommandError(null, "Invalid message: " + e.getMessage()));
+            return;
+        }
+
+        try {
+            switch (command) {
+                case Submit s -> {
+                    var order = new Order(s.side(), new PriceQty(s.price(), s.qty()));
+                    out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order)));
+                }
+                case Cancel c -> out.add(new CancelResult(c.requestId(), connection.cancel(c.symbol(), c.orderId())));
+                case Reduce r -> out.add(new ReduceResult(r.requestId(), connection.reduce(r.symbol(), r.orderId(), r.qty())));
+            }
+        } catch (IllegalArgumentException | IllegalStateException | NullPointerException e) {
+            out.add(new CommandError(command.requestId(), e.getMessage()));
+        }
+    }
+
+    @Override
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        var connection = (TraderConnection) session.getAttributes().get(CONNECTION);
+        if (connection != null) connection.disconnect();
+        var out = (Outbox<?>) session.getAttributes().get(OUT);
+        if (out != null) out.close();
+    }
+
+    private static void close(WebSocketSession session, String reason) {
+        try {
+            session.close(CloseStatus.POLICY_VIOLATION.withReason(reason));
+        } catch (IOException e) {
+            // Already closed
+        }
+    }
+
+    private void send(WebSocketSession session, Object message) throws IOException {
+        session.sendMessage(new TextMessage(mapper.writeValueAsString(json.toJson(message))));
+    }
+}

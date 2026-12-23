@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Sign in')}"></head>
+<body class="login-page">
+<main class="login">
+    <h1>Mandatum</h1>
+    <!-- One line that says what is going on, rather than a message added to the page -->
+    <p class="login-status" role="status" th:with="failed=${loginError != null or param.expired != null}" th:classappend="${failed} ? 'ask' : 'muted'"
+       th:text="${loginError != null} ? ${loginError} : (${param.expired != null} ? 'Session expired. Please sign in again.' : (${param.logout != null} ? 'You have signed out.' : 'Sign in with your exchange account.'))"></p>
+    <form th:action="@{/login}" method="post" class="stack">
+        <label>Username
+            <input type="text" name="username" autocomplete="username" required autofocus>
+        </label>
+        <label>Password
+            <input type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" class="primary">Sign in</button>
+    </form>
+</main>
+</body>
+</html>

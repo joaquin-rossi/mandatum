@@ -1,0 +1,59 @@
+package mandatum.web;
+
+import java.io.IOException;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.authentication.logout.LogoutHandler;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import mandatum.web.client.MandatumClient;
+import mandatum.web.client.TraderSessions;
+
+import lombok.RequiredArgsConstructor;
+
+// Ties the mandatum-server token to the web session: an expired token ends the session, and signing
+// out revokes the token. A session that is just abandoned needs nothing: its token expires.
+@Component
+@RequiredArgsConstructor
+public class WebSessions implements HandlerInterceptor, LogoutHandler {
+    private final MandatumClient server;
+    private final TraderSessions traders;
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
+        if (request.getUserPrincipal() instanceof Authentication auth
+                && auth.getPrincipal() instanceof WebUser user && user.isExpired()) {
+            end(request, user);
+            response.sendRedirect(request.getContextPath() + "/login?expired");
+            return false;
+        }
+        return true;
+    }
+
+    // Spring Security invalidates the session afterwards
+    @Override
+    public void logout(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
+        if (authentication != null && authentication.getPrincipal() instanceof WebUser user) release(request, user);
+    }
+
+    public void end(HttpServletRequest request, WebUser user) {
+        release(request, user);
+        var session = request.getSession(false);
+        if (session != null) session.invalidate();
+    }
+
+    private void release(HttpServletRequest request, WebUser user) {
+        var session = request.getSession(false);
+        if (session != null) traders.webSessionEnded(user, session.getId());
+        if (user.isExpired()) return;
+        try {
+            server.revoke(user.getToken());
+        } catch (RuntimeException e) {
+            // The token expires anyway
+        }
+    }
+}

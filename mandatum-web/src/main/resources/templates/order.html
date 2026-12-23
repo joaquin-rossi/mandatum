@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Order #' + ${details.orderId})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('trading')}"></header>
+<main class="page" th:with="self='/orders/' + ${details.orderId}">
+    <div class="page-title">
+        <h1><a th:href="@{/trading}" class="crumb">Trading</a> / <span th:text="'Order #' + ${details.orderId}">Order #1</span></h1>
+        <div th:replace="~{fragments/layout :: refresh(@{${self}})}"></div>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel" data-live="details">
+        <!-- Its height is the text's, so the actions come and go without moving anything -->
+        <div class="order-head">
+            <div>
+                <strong th:text="${@fmt.status(details.status, details.filled)}">Open</strong>
+                <span class="muted" th:text="${@fmt.number(details.filled)} + ' of ' + ${@fmt.number(details.qty)} + ' filled'">3 of 10 filled</span>
+            </div>
+            <div class="order-actions" th:if="${details.open}">
+                <form th:if="${details.remaining > 1}" th:action="@{/trading/orders/{s}/{id}/reduce(s=${details.symbol},id=${details.orderId})}" method="post" class="row-form">
+                    <input type="hidden" name="back" th:value="${self}">
+                    <input type="number" name="qty" min="1" th:max="${details.remaining - 1}" step="1" required placeholder="Qty" aria-label="New quantity">
+                    <button type="submit">Reduce</button>
+                </form>
+                <form th:action="@{/trading/orders/{s}/{id}/cancel(s=${details.symbol},id=${details.orderId})}" method="post">
+                    <input type="hidden" name="back" th:value="${self}">
+                    <button type="submit" class="danger">Cancel</button>
+                </form>
+            </div>
+        </div>
+        <dl class="facts">
+            <div><dt>Symbol</dt><dd><a th:href="@{/symbols/{s}(s=${details.symbol})}" th:text="${details.symbol}"></a></dd></div>
+            <div><dt>Side</dt><dd th:text="${@fmt.side(details.side)}" th:classappend="${details.side == 'BUY'} ? 'bid' : 'ask'"></dd></div>
+            <div><dt>Limit price</dt><dd th:text="${@fmt.number(details.price)}"></dd></div>
+            <div><dt>Quantity</dt><dd th:text="${@fmt.number(details.qty)}"></dd></div>
+            <div><dt>Remaining</dt><dd th:text="${@fmt.number(details.remaining)}"></dd></div>
+            <div><dt>Average price</dt><dd th:text="${details.averagePrice != null} ? ${@fmt.decimal(details.averagePrice)} : '–'"></dd></div>
+        </dl>
+    </section>
+
+    <section class="panel" data-live="history">
+        <h2>History</h2>
+        <table class="data activity">
+            <colgroup><col class="date"><col class="event"><col></colgroup>
+            <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
+            <tbody>
+            <tr th:each="e : ${details.events}">
+                <td th:text="${@fmt.dateTime(e.time)}"></td>
+                <td th:text="${@fmt.event(e.type)}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
+                <td><span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
+                    th:href="@{/trades/{id}(id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

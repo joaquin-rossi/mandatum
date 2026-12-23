@@ -1,0 +1,140 @@
+package mandatum.internal;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.util.ArrayList;
+
+import mandatum.PriceQty;
+import mandatum.Side;
+
+// The state the recorded events lead to. It is updated in the same transaction as the events, so opening
+// the exchange reads only what is open now, however many events there are.
+class StateTables {
+    private static final String[] CREATE = {
+        """
+        CREATE TABLE IF NOT EXISTS symbol (
+            position INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE
+        )""",
+        // position: when it got on the book, which gives its priority among the orders at its price
+        """
+        CREATE TABLE IF NOT EXISTS open_order (
+            position INTEGER PRIMARY KEY,
+            order_id INTEGER NOT NULL UNIQUE,
+            symbol TEXT NOT NULL,
+            participant TEXT NOT NULL,
+            side TEXT NOT NULL,
+            price INTEGER NOT NULL,
+            remaining INTEGER NOT NULL
+        )""",
+        // A single row
+        """
+        CREATE TABLE IF NOT EXISTS next_id (
+            order_id INTEGER NOT NULL,
+            trade_id INTEGER NOT NULL
+        )""",
+        "INSERT INTO next_id SELECT 0, 0 WHERE NOT EXISTS (SELECT 1 FROM next_id)",
+    };
+
+    private final PreparedStatement addSymbol;
+    private final PreparedStatement addOrder;
+    private final PreparedStatement updateOrder;
+    private final PreparedStatement removeOrder;
+    private final PreparedStatement updateIds;
+    private long nextOrderId;
+    private long nextTradeId;
+
+    StateTables(Connection connection) throws SQLException {
+        addSymbol = connection.prepareStatement("INSERT INTO symbol (name) VALUES (?)");
+        addOrder = connection.prepareStatement("INSERT INTO open_order (order_id, symbol, participant, side, price, remaining) VALUES (?, ?, ?, ?, ?, ?)");
+        updateOrder = connection.prepareStatement("UPDATE open_order SET remaining = ? WHERE order_id = ?");
+        removeOrder = connection.prepareStatement("DELETE FROM open_order WHERE order_id = ?");
+        updateIds = connection.prepareStatement("UPDATE next_id SET order_id = ?, trade_id = ?");
+        try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT * FROM next_id")) {
+            row.next();
+            nextOrderId = row.getLong("order_id");
+            nextTradeId = row.getLong("trade_id");
+        }
+    }
+
+    static void create(Connection connection) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            for (var sql : CREATE) statement.execute(sql);
+        }
+    }
+
+    // After the last entry of the transaction, saveIds() has to be called
+    void apply(Journal.Entry entry) throws SQLException {
+        if (entry.createdSymbol() != null) {
+            addSymbol.setString(1, entry.createdSymbol());
+            updateOne(addSymbol);
+        }
+        for (var event : entry.events()) apply(event);
+    }
+
+    private void apply(BookEvent event) throws SQLException {
+        switch (event) {
+            case BookEvent.Submitted e -> nextOrderId = Math.max(nextOrderId, e.orderId() + 1);
+            case BookEvent.Rejected e -> nextOrderId = Math.max(nextOrderId, e.orderId() + 1);
+            case BookEvent.Matched e -> {
+                nextTradeId = Math.max(nextTradeId, e.tradeId() + 1);
+                setRemaining(e.bookOrder().orderId(), e.bookOrder().remaining());
+            }
+            case BookEvent.Rested e -> {
+                addOrder.setLong(1, e.orderId());
+                addOrder.setString(2, e.symbol());
+                addOrder.setString(3, e.participant());
+                addOrder.setString(4, e.side().name());
+                addOrder.setLong(5, e.order().price());
+                addOrder.setLong(6, e.order().qty());
+                updateOne(addOrder);
+            }
+            case BookEvent.Reduced e -> setRemaining(e.orderId(), e.remaining());
+            case BookEvent.Canceled e -> setRemaining(e.orderId(), 0);
+            case BookEvent.CancelRejected e -> {}
+            case BookEvent.ReduceRejected e -> {}
+            case BookEvent.LevelChanged e -> {}
+        }
+    }
+
+    private void setRemaining(long orderId, long remaining) throws SQLException {
+        if (remaining == 0) {
+            removeOrder.setLong(1, orderId);
+            updateOne(removeOrder);
+        } else {
+            updateOrder.setLong(1, remaining);
+            updateOrder.setLong(2, orderId);
+            updateOne(updateOrder);
+        }
+    }
+
+    void saveIds() throws SQLException {
+        updateIds.setLong(1, nextOrderId);
+        updateIds.setLong(2, nextTradeId);
+        updateOne(updateIds);
+    }
+
+    // Anything else means the tables do not match the books
+    private static void updateOne(PreparedStatement statement) throws SQLException {
+        int rows = statement.executeUpdate();
+        if (rows != 1) throw new SQLException("Inconsistent state: " + rows + " rows changed instead of 1");
+    }
+
+    Journal.State read(Connection connection) throws SQLException {
+        var symbols = new ArrayList<String>();
+        var orders = new ArrayList<BookEvent.Rested>();
+        try (var statement = connection.createStatement()) {
+            try (var row = statement.executeQuery("SELECT name FROM symbol ORDER BY position")) {
+                while (row.next()) symbols.add(row.getString("name"));
+            }
+            try (var row = statement.executeQuery("SELECT * FROM open_order ORDER BY position")) {
+                while (row.next()) {
+                    orders.add(new BookEvent.Rested(row.getString("symbol"), row.getString("participant"), row.getLong("order_id"),
+                        Side.valueOf(row.getString("side")), new PriceQty(row.getLong("price"), row.getLong("remaining"))));
+                }
+            }
+        }
+        return new Journal.State(symbols, orders, nextOrderId, nextTradeId);
+    }
+}

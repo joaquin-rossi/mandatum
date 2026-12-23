@@ -1,0 +1,37 @@
+package mandatum.web.controller;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import mandatum.web.client.MarketData;
+import mandatum.web.view.BookView;
+
+import lombok.RequiredArgsConstructor;
+
+@Controller
+@RequiredArgsConstructor
+public class MarketController {
+    private final MarketData market;
+
+    @GetMapping("/")
+    String market(Model model) {
+        model.addAttribute("summaries", market.summaries());
+        return "market";
+    }
+
+    @GetMapping("/symbols/{symbol}")
+    String symbol(@PathVariable String symbol, Model model, RedirectAttributes redirect) {
+        var book = market.book(symbol);
+        if (book.isEmpty()) {
+            redirect.addFlashAttribute("error", "Unknown symbol: " + symbol);
+            return "redirect:/";
+        }
+        model.addAttribute("book", book.get());
+        model.addAttribute("view", BookView.of(book.get().depth()));
+        model.addAttribute("symbols", market.symbols());
+        return "symbol";
+    }
+}

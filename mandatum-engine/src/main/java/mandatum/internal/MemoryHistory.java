@@ -1,0 +1,79 @@
+package mandatum.internal;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+import mandatum.ExchangeHistory;
+import mandatum.OrderDetails;
+import mandatum.TradeDetails;
+import mandatum.TraderEvent;
+
+class MemoryHistory implements ExchangeHistory {
+    private record TradeHistory(Instant time, BookEvent.Matched match) {}
+
+    private final Map<Long, OrderHistory> orders = new ConcurrentHashMap<>();
+    private final Map<Long, TradeHistory> trades = new ConcurrentHashMap<>();
+    // Oldest first; guarded by the list itself
+    private final Map<String, List<Long>> tradesBySymbol = new ConcurrentHashMap<>();
+    private final Map<String, List<OrderDetails.Change>> eventsByParticipant = new ConcurrentHashMap<>();
+
+    void add(Instant time, BookEvent event) {
+        if (event instanceof BookEvent.Matched m) {
+            trades.put(m.tradeId(), new TradeHistory(time, m));
+            append(tradesBySymbol, m.symbol(), m.tradeId());
+        }
+        TraderEventMapper.map(event, (participant, e) -> add(time, participant, e));
+    }
+
+    private void add(Instant time, String participant, TraderEvent event) {
+        OrderHistory.startedBy(participant, event).ifPresent(h -> orders.put(event.orderId(), h));
+        var history = orders.get(event.orderId());
+        if (history != null && history.includes(participant, event)) {
+            history.add(time, event);
+        }
+        append(eventsByParticipant, participant, new OrderDetails.Change(time, event));
+    }
+
+    private static <T> void append(Map<String, List<T>> lists, String key, T item) {
+        var list = lists.computeIfAbsent(key, k -> new ArrayList<>());
+        synchronized (list) {
+            list.add(item);
+        }
+    }
+
+    private static <T> List<T> last(Map<String, List<T>> lists, String key, int limit) {
+        var list = lists.get(key);
+        if (list == null) return List.of();
+        synchronized (list) {
+            return List.copyOf(list.subList(Math.max(0, list.size() - limit), list.size())).reversed();
+        }
+    }
+
+    @Override
+    public Optional<OrderDetails> order(String participant, long orderId) {
+        return Optional.ofNullable(orders.get(orderId))
+            .filter(o -> o.belongsTo(participant))
+            .map(OrderHistory::details);
+    }
+
+    @Override
+    public Optional<TradeDetails> trade(String participant, long tradeId) {
+        return Optional.ofNullable(trades.get(tradeId)).map(t -> t.match().details(t.time(), participant));
+    }
+
+    @Override
+    public List<TradeDetails> trades(String participant, String symbol, int limit) {
+        return last(tradesBySymbol, symbol, limit).stream()
+            .flatMap(id -> trade(participant, id).stream())
+            .toList();
+    }
+
+    @Override
+    public List<OrderDetails.Change> events(String participant, int limit) {
+        return last(eventsByParticipant, participant, limit);
+    }
+}

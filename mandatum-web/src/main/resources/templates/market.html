@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Market')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('market')}"></header>
+<main class="page">
+    <div class="page-title">
+        <h1>Market</h1>
+        <div th:replace="~{fragments/layout :: refresh(@{/})}"></div>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel" data-live="market">
+        <table class="data">
+            <thead>
+            <tr>
+                <th>Symbol</th>
+                <th class="num wide">Bid qty</th>
+                <th class="num">Bid</th>
+                <th class="num">Ask</th>
+                <th class="num wide">Ask qty</th>
+                <th class="num">Last</th>
+                <th class="num wide">Last qty</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="s : ${summaries}" th:data-key="${s.symbol}">
+                <td><a th:href="@{/symbols/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a></td>
+                <td class="num wide" th:text="${@fmt.number(s.bestBid?.qty)}"></td>
+                <td class="num" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.number(s.bestBid?.price)}"></td>
+                <td class="num" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
+                <td class="num wide" th:text="${@fmt.number(s.bestAsk?.qty)}"></td>
+                <td class="num"><a th:if="${s.lastTrade}" th:href="@{/trades/{id}(id=${s.lastTrade.id})}" th:title="'Trade #' + ${s.lastTrade.id}" th:text="${@fmt.number(s.lastTrade.price)}"></a><th:block th:unless="${s.lastTrade}">–</th:block></td>
+                <td class="num wide" th:text="${@fmt.number(s.lastTrade?.qty)}"></td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(summaries)}">
+                <td colspan="7" class="empty">No symbols listed.</td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel" th:if="${user.admin}">
+        <h2>Administration</h2>
+        <form th:action="@{/admin/symbols}" method="post" class="inline-form">
+            <label>New symbol
+                <input type="text" name="symbol" maxlength="16" required>
+            </label>
+            <button type="submit">Create symbol</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

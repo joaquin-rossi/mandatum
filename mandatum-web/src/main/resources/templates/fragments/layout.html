@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(title)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title} + ' · Mandatum'">Mandatum</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" th:href="@{/css/main.css}">
+    <script defer th:src="@{/js/live.js}"></script>
+</head>
+<body>
+<header th:fragment="header(active)" class="topbar">
+    <div class="topbar-inner">
+        <a class="brand" th:href="@{/}">Mandatum</a>
+        <nav>
+            <a th:href="@{/}" th:classappend="${active == 'market'} ? 'active'" th:attrappend="aria-current=${active == 'market'} ? 'page'">Market</a>
+            <a th:if="${user.trader}" th:href="@{/trading}" th:classappend="${active == 'trading'} ? 'active'" th:attrappend="aria-current=${active == 'trading'} ? 'page'">Trading</a>
+        </nav>
+        <div class="account">
+            <span class="muted" th:text="${user.name}">alice</span>
+            <form th:action="@{/logout}" method="post">
+                <button type="submit" class="link">Sign out</button>
+            </form>
+        </div>
+    </div>
+</header>
+<!-- When the data is from. live.js keeps it up to date; without scripts there is a button -->
+<div th:fragment="refresh(url)" class="refresh">
+    <span class="as-of muted" data-live="as-of" th:text="'As of ' + ${#temporals.format(#temporals.createNow(), 'HH:mm:ss')}">As of 10:00:00</span>
+    <noscript><a th:href="${url}" class="button">Refresh</a></noscript>
+</div>
+<!-- Floating over the page, so showing them does not move the layout -->
+<div th:fragment="messages" class="toasts" role="status" aria-live="polite">
+    <div th:if="${notice}" class="toast" th:classappend="${notice.error} ? 'toast-error' : 'toast-ok'"><span th:text="${notice.before}"></span><a
+        th:href="@{/orders/{id}(id=${notice.orderId})}" th:text="'Order #' + ${notice.orderId}"></a><span th:text="${notice.after}"></span></div>
+    <div th:if="${notice != null and !notice.selfTrades.isEmpty()}" class="toast toast-warning" th:with="ids=${notice.selfTrades}">To avoid trading with yourself, <th:block
+        th:text="${ids.size() == 1} ? 'this order of yours was canceled: ' : ${ids.size()} + ' orders of yours were canceled: '"></th:block><th:block
+        th:each="id,i : ${ids}" th:if="${i.index < 5}"><a th:href="@{/orders/{id}(id=${id})}" th:text="'Order #' + ${id}"></a><th:block
+        th:text="${i.last} ? '' : ', '"></th:block></th:block><th:block th:if="${ids.size() > 5}" th:text="${ids.size() - 5} + ' more'"></th:block></div>
+    <div th:if="${message}" class="toast toast-ok" th:text="${message}"></div>
+    <div th:if="${error}" class="toast toast-error" th:text="${error}"></div>
+</div>
+<form th:fragment="order-form(symbols, selected, back)" class="order-form" th:action="@{/trading/orders}" method="post">
+    <input type="hidden" name="back" th:value="${back}">
+    <input th:if="${selected}" type="hidden" name="symbol" th:value="${selected}">
+    <label th:unless="${selected}">Symbol
+        <select name="symbol" required>
+            <option th:each="s : ${symbols}" th:value="${s}" th:text="${s}" th:selected="${s == order?.symbol}">SPY</option>
+        </select>
+    </label>
+    <label>Side
+        <select name="side">
+            <option value="BUY">Buy</option>
+            <option value="SELL" th:selected="${order?.side == 'SELL'}">Sell</option>
+        </select>
+    </label>
+    <label>Price
+        <input type="number" name="price" th:value="${order?.price}" min="1" step="1" required>
+    </label>
+    <label>Quantity
+        <input type="number" name="qty" th:value="${order?.qty}" min="1" step="1" required>
+    </label>
+    <button type="submit" class="primary" th:disabled="${#lists.isEmpty(symbols)}">Submit order</button>
+</form>
+</body>
+</html>

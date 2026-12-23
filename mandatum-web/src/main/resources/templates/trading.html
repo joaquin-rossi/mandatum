@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Trading')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('trading')}"></header>
+<main class="page">
+    <div class="page-title">
+        <h1>Trading</h1>
+        <div class="title-actions">
+            <div class="status-slot" data-live="status">
+            <span th:if="${trader.open}" class="status status-ok">Connected</span>
+            <span th:unless="${trader.open}" class="status status-error"
+                  th:title="${trader.closedReason}" th:text="'Disconnected: ' + ${trader.closedReason}">Disconnected</span>
+            </div>
+            <div th:replace="~{fragments/layout :: refresh(@{/trading})}"></div>
+        </div>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel">
+        <h2>New order</h2>
+        <form th:replace="~{fragments/layout :: order-form(${symbols}, null, '/trading')}"></form>
+    </section>
+
+    <section class="panel" data-live="orders">
+        <h2>Open orders</h2>
+        <table class="data orders">
+            <colgroup>
+                <col style="width: 80px"><col style="width: 160px"><col style="width: 80px"><col>
+                <col><col style="width: 220px"><col style="width: 100px">
+            </colgroup>
+            <thead>
+            <tr>
+                <th>Order</th>
+                <th>Symbol</th>
+                <th>Side</th>
+                <th class="num">Price</th>
+                <th class="num">Remaining</th>
+                <th class="actions">Reduce to</th>
+                <th></th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="o : ${trader.openOrders}" th:data-key="${o.orderId}">
+                <td data-label="Order"><a th:href="@{/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
+                <td data-label="Symbol"><a th:href="@{/symbols/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a></td>
+                <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
+                <td class="num" data-label="Price" th:text="${@fmt.number(o.price)}"></td>
+                <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}"></td>
+                <td class="actions">
+                    <form th:action="@{/trading/orders/{s}/{id}/reduce(s=${o.symbol},id=${o.orderId})}" method="post" class="row-form">
+                        <input type="number" name="qty" min="1" th:max="${o.remaining - 1}" step="1" required
+                               th:disabled="${o.remaining <= 1}" placeholder="Qty" th:aria-label="'New quantity for order ' + ${o.orderId}">
+                        <button type="submit" th:disabled="${o.remaining <= 1}">Reduce</button>
+                    </form>
+                </td>
+                <td class="actions">
+                    <form th:action="@{/trading/orders/{s}/{id}/cancel(s=${o.symbol},id=${o.orderId})}" method="post">
+                        <button type="submit" class="danger" th:aria-label="'Cancel order ' + ${o.orderId}">Cancel</button>
+                    </form>
+                </td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(trader.openOrders)}"><td colspan="7" class="empty">No open orders</td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section class="panel" data-live="activity">
+        <h2>Activity</h2>
+        <table class="data activity">
+            <colgroup><col class="date"><col class="event"><col></colgroup>
+            <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
+            <tbody>
+            <tr th:each="e : ${activity}">
+                <td th:text="${@fmt.dateTime(e.time)}"></td>
+                <td th:text="${@fmt.event(e.type)}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
+                <td><a th:href="@{/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
+                    th:href="@{/symbols/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
+                    th:href="@{/trades/{id}(id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

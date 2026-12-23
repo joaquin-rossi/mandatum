@@ -1,0 +1,229 @@
+:root {
+    --bg: #f5f6f8;
+    --surface: #ffffff;
+    --border: #dcdfe4;
+    --text: #1f2328;
+    --muted: #656d76;
+    --accent: #1f5fbf;
+    --accent-hover: #194f9f;
+    --bid: #1a7f37;
+    --ask: #c4302b;
+    --ok-bg: #eaf5ec;
+    --error-bg: #fbeceb;
+    --radius: 4px;
+}
+
+* { box-sizing: border-box; }
+
+/* Keep the scrollbar space reserved, so pages do not shift sideways when it appears */
+html { scrollbar-gutter: stable; }
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+
+.muted { color: var(--muted); }
+
+/* Top bar */
+.topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+.topbar-inner { max-width: 1100px; margin: 0 auto; padding: 0 20px; height: 48px; display: flex; align-items: center; gap: 24px; }
+.brand { font-weight: 600; color: var(--text); }
+.brand:hover { text-decoration: none; }
+nav { display: flex; gap: 4px; flex: 1; }
+nav a { color: var(--muted); padding: 6px 10px; border-radius: var(--radius); }
+nav a:hover { background: var(--bg); text-decoration: none; color: var(--text); }
+/* Marked without changing its weight, which would change its width */
+nav a.active { color: var(--text); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.account { display: flex; align-items: center; gap: 12px; }
+.account form { margin: 0; }
+
+/* Layout */
+.page { max-width: 1100px; margin: 0 auto; padding: 20px; }
+.page-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.crumb { color: var(--muted); font-weight: 400; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.columns .panel { margin-bottom: 0; }
+.book { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 800px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+
+/* Tables */
+/* Fixed layout: columns keep their width when the values change */
+table.data { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.data .actions { padding-left: 24px; }
+table.data .actions + .actions { padding-left: 8px; text-align: right; }
+.activity .date { width: 170px; }
+.activity .time { width: 100px; }
+.activity .event { width: 160px; }
+table.data td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.data th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+table.data td { padding: 6px 8px; border-bottom: 1px solid #eef0f2; }
+table.data tbody tr:last-child td { border-bottom: 0; }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; }
+.bid { color: var(--bid); }
+.ask { color: var(--ask); }
+.empty { color: var(--muted); text-align: center; padding: 16px 8px; }
+
+/* Forms */
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+input, select {
+    font: inherit; color: var(--text);
+    height: 32px; padding: 0 8px;
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+/* Same look in every browser, with our own arrow */
+select {
+    appearance: none; padding-right: 26px; min-width: 76px;
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23656d76' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center;
+}
+input:focus, select:focus { outline: 2px solid rgba(31, 95, 191, .25); border-color: var(--accent); }
+button, .button {
+    font: inherit; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+    border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer;
+}
+button:hover, .button:hover { background: var(--bg); text-decoration: none; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { background: var(--accent-hover); }
+button.danger { color: var(--ask); }
+button.link { white-space: nowrap; border: 0; background: none; padding: 0; height: auto; color: var(--accent); }
+button.link:hover { text-decoration: underline; }
+
+.order-form, .inline-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 0; }
+.order-form input { width: 120px; }
+.row-form { display: flex; gap: 6px; margin: 0; }
+.row-form input { width: 80px; }
+td form { margin: 0; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+
+/* Toasts float over the page and fade out; clicks go through them */
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 10; display: flex; flex-direction: column; gap: 8px; max-width: 420px; pointer-events: none; }
+.toast { padding: 10px 12px; border: 1px solid; border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); animation: toast-out 6s forwards; }
+.toast-error, .toast-warning { animation-duration: 10s; }
+@keyframes toast-out { 0%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation-timing-function: steps(1, end); } }
+
+.toast-ok { background: var(--ok-bg); border-color: #b7dfc0; }
+.toast-error { background: var(--error-bg); border-color: #f0c2bf; }
+.toast-warning { background: #fff7e0; border-color: #ecd79a; }
+
+/* Toast links are the only part that takes clicks */
+.toast a { pointer-events: auto; font-weight: 600; }
+
+/* Status next to the page title */
+.refresh { display: flex; align-items: center; gap: 12px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.refresh .button { font-size: 14px; }
+
+/* The page could not be updated: the data shown is old */
+.stale .as-of { color: var(--ask); font-weight: 600; }
+.status-slot { display: flex; min-width: 0; }
+.title-actions { min-width: 0; display: flex; align-items: center; gap: 12px; }
+.status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.status-ok::before { background: var(--bid); }
+.status-error { color: var(--ask); }
+.status-error::before { background: var(--ask); }
+
+/* Login */
+.login-page { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+.login { width: 320px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; }
+.login h1 { margin-bottom: 4px; }
+.login p { margin: 0 0 16px; }
+.login button { justify-content: center; }
+
+/* Order and trade pages */
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 2px 0 0; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.own-order { margin-right: 8px; }
+.order-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid #eef0f2; }
+.order-head strong { display: block; font-size: 15px; font-weight: 600; }
+.order-actions { display: flex; gap: 6px; }
+.order-actions form { margin: 0; }
+/* Cancel stays in its place when there is no Reduce */
+.order-actions form:last-child { margin-left: auto; }
+
+/* Order book: each level has a volume bar, bids growing from the middle to the left, asks to the right */
+.spread { display: flex; align-items: baseline; justify-content: center; gap: 16px; height: 32px; margin-bottom: 8px;
+          border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); line-height: 30px; font-variant-numeric: tabular-nums; }
+/* A long book scrolls inside its panel */
+.book { max-height: 448px; overflow-y: auto; align-items: start; }
+.bids { --columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .75fr); }
+.asks { --columns: minmax(0, .75fr) minmax(0, 1fr) minmax(0, 1fr); }
+.levels { display: flex; flex-direction: column; }
+.level { position: relative; display: grid; grid-template-columns: var(--columns); height: 28px; align-items: center; font-variant-numeric: tabular-nums; }
+.level span { position: relative; text-align: right; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.level::before { content: ""; position: absolute; top: 2px; bottom: 2px; width: var(--bar, 0); }
+.bids .level::before { right: 0; background: rgba(26, 127, 55, .12); }
+.asks .level::before { left: 0; background: rgba(196, 48, 43, .12); }
+.asks .level span { text-align: left; }
+.level.head { position: sticky; top: 0; z-index: 1; background: var(--surface); height: 28px; font-size: 12px; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+.level.head::before { display: none; }
+.levels .empty { padding: 12px 8px; }
+
+/* Depth chart: fixed height whether or not there are orders */
+.depth { position: relative; height: 200px; }
+.depth svg { display: block; width: 100%; height: 172px; }
+.depth-empty { height: 172px; display: flex; align-items: center; justify-content: center; }
+.depth-max { position: absolute; top: 0; left: 4px; font-size: 11px; }
+.depth-note { position: absolute; top: 0; right: 4px; font-size: 11px; }
+.depth-labels { position: relative; display: flex; justify-content: space-between; height: 28px; align-items: end; font-size: 12px; font-variant-numeric: tabular-nums; }
+.depth-mid { position: absolute; transform: translateX(-50%); }
+.depth-bid-area { fill: rgba(26, 127, 55, .14); }
+.depth-ask-area { fill: rgba(196, 48, 43, .14); }
+.depth-bid-line, .depth-ask-line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.depth-bid-line { stroke: var(--bid); }
+.depth-ask-line { stroke: var(--ask); }
+.depth-spread { fill: var(--bg); }
+.depth-axis { stroke: var(--border); vector-effect: non-scaling-stroke; }
+
+/* Phones */
+@media (max-width: 640px) {
+    .topbar-inner, .page { padding-left: 12px; padding-right: 12px; }
+    .topbar-inner { gap: 12px; }
+    .panel { padding: 12px; }
+    .page-title { flex-wrap: wrap; gap: 8px; }
+    .toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+    .wide { display: none; }
+
+    .order-form { display: grid; grid-template-columns: 1fr 1fr; }
+    .order-form input, .order-form select { width: 100%; }
+    .order-form input[name="symbol"] + label { grid-column: 1 / -1; }
+    .order-form button { grid-column: 1 / -1; justify-content: center; }
+
+    /* The cumulative total is already in the chart; without it large quantities fit */
+    .level .total { display: none; }
+    .bids { --columns: minmax(0, 1fr) minmax(0, .75fr); }
+    .asks { --columns: minmax(0, .75fr) minmax(0, 1fr); }
+
+    .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* An order's actions are a bar at the bottom of the screen: next to the text there is no room */
+    .order-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; justify-content: space-between; padding: 12px; background: var(--surface); border-top: 1px solid var(--border); }
+    body:has(.order-actions) .page { padding-bottom: 76px; }
+    body:has(.order-actions) .toasts { bottom: 68px; }
+    .activity .date { width: 96px; }
+    .activity .time { width: 76px; }
+    .activity .event { width: 96px; }
+    table.activity td { white-space: normal; vertical-align: top; }
+
+    /* Each open order is a block: its values with their names, then the actions */
+    .orders, .orders tbody { display: block; }
+    .orders colgroup, .orders thead { display: none; }
+    .orders tr { display: grid; grid-template-columns: repeat(6, 1fr); padding: 8px 0; border-bottom: 1px solid #eef0f2; }
+    .orders tbody tr:last-child { border-bottom: 0; }
+    .orders tbody td { grid-column: span 2; border: 0; padding: 4px; text-align: left !important; }
+    .orders tbody td[data-label="Price"], .orders tbody td[data-label="Remaining"] { grid-column: span 3; }
+    .orders tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }
+    .orders tbody td.actions { grid-column: span 4; padding: 4px; }
+    .orders tbody td.actions + td.actions { grid-column: span 2; padding: 4px; text-align: right !important; }
+    .orders tbody td.empty { grid-column: 1 / -1; text-align: center !important; }
+}
