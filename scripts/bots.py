@@ -4,7 +4,7 @@
 They follow a price that walks at random around a center, in calm and in busy periods. Each one keeps orders on its side
 of that price, and takes the other's when the price goes through them or, now and then, just to trade.
 
-    scripts/bots.py [SYMBOL] [--center 100] [--volatility 1] [--server http://localhost:8080]
+    scripts/bots.py [SYMBOL] [--center 100] [--volatility 1] [--rate 10] [--server http://localhost:8080]
 
 Ctrl+C stops them. Their orders stay on the book, and the next run goes on from the last price.
 """
@@ -19,6 +19,7 @@ from base64 import b64encode
 
 STEP = 0.5  # seconds
 LEVELS = 25  # orders each bot keeps on the book
+TRADES_PER_ORDER = 2  # on average, as an order may take several of the other bot's
 PULL = 0.01  # part of the way back to the center covered in a minute
 
 
@@ -63,7 +64,7 @@ class Bot:
     def distance(self, price, fair):
         return (price - fair) * self.away
 
-    def quote(self, fair, spread, depth):
+    def quote(self, fair, spread, depth, refill):
         for order_id, (price, _) in list(self.orders.items()):
             distance = self.distance(price, fair)
             if distance <= 0 or distance > depth * 6 or random.random() < 0.02:
@@ -72,7 +73,7 @@ class Bot:
         if all(self.distance(price, best) > 0 for price, _ in self.orders.values()):
             self.submit(best, size(20))
         # Some at a time, so the book refills little by little after a large trade
-        for _ in range(min(4, LEVELS - len(self.orders))):
+        for _ in range(min(refill, LEVELS - len(self.orders))):
             distance = random.expovariate(1 / depth)
             # Larger orders wait further away
             self.submit(self.price(fair, spread + distance), size(20 * (1 + distance / depth)))
@@ -94,6 +95,18 @@ class Bot:
 def size(typical):
     qty = max(1, round(random.lognormvariate(math.log(typical), 0.8)))
     return round(qty, -1) if qty >= 20 and random.random() < 0.6 else qty
+
+
+def poisson(mean):
+    count, left = 0, random.expovariate(1)
+    while left < mean:
+        count += 1
+        left += random.expovariate(1)
+    return count
+
+
+def pause(ends, parts):
+    time.sleep(max(0, (ends - time.monotonic()) / parts))
 
 
 class Walk:
@@ -144,17 +157,23 @@ def run(args):
             stale = sum(qty for price, qty in other.orders.values() if other.distance(price, fair) < 0)
             if stale:
                 bot.take(other, max(1, round(stale * random.uniform(0.3, 1))), fair)
-        if random.random() < 1 - math.exp(-0.5 * walk.activity * STEP):
+
+        buyer.refresh()
+        seller.refresh()
+        refill = 4 + round(args.rate * STEP)
+        buyer.quote(fair, spread, depth, refill)
+        seller.quote(fair, spread, depth, refill)
+
+        # Spread over the rest of the step
+        ends = started + STEP * random.uniform(0.6, 1.4)
+        orders = poisson(args.rate / TRADES_PER_ORDER * walk.activity * STEP)
+        for left in range(orders, 0, -1):
+            pause(ends, left + 1)
             buys = random.random() < 1 / (1 + math.exp(-2 * walk.pressure))
             bot, other = (buyer, seller) if buys else (seller, buyer)
             other.refresh()
             bot.take(other, size(25 * walk.activity))
-
-        buyer.refresh()
-        seller.refresh()
-        buyer.quote(fair, spread, depth)
-        seller.quote(fair, spread, depth)
-        time.sleep(max(0, STEP * random.uniform(0.6, 1.4) - (time.monotonic() - started)))
+        pause(ends, 1)
 
 
 def main():
@@ -162,6 +181,7 @@ def main():
     parser.add_argument("symbol", nargs="?", default="SPY", help="created if it does not exist (default: %(default)s)")
     parser.add_argument("--center", type=int, default=100, help="the price it stays around (default: %(default)s)")
     parser.add_argument("--volatility", type=float, default=1, help="typical change in a minute, in percent (default: %(default)s)")
+    parser.add_argument("--rate", type=float, default=10, help="typical trades per second (default: %(default)s)")
     parser.add_argument("--server", default="http://localhost:8080", help="(default: %(default)s)")
     try:
         run(parser.parse_args())
