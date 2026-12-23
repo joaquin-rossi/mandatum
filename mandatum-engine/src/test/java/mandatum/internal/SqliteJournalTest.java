@@ -130,6 +130,40 @@ class SqliteJournalTest {
         }
     }
 
+    private static List<ExchangeEvent> symbols(Exchange exchange) {
+        var symbols = new ArrayList<ExchangeEvent>();
+        exchange.subscribe(symbols::add);
+        return symbols;
+    }
+
+    @Test
+    void symbolsKeepTheirDecimals() {
+        try (var exchange = Exchange.open(file)) {
+            exchange.admin().createSymbol("SPY", 2);
+            exchange.admin().createSymbol("QQQ");
+            exchange.admin().setDecimals("QQQ", 4);
+        }
+        try (var exchange = Exchange.open(file)) {
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2), new ExchangeEvent.SymbolCreated("QQQ", 4)), symbols(exchange));
+        }
+    }
+
+    @Test
+    void upgradingLeavesTheSymbolsWithoutDecimals() throws SQLException {
+        try (var exchange = Exchange.open(file)) {
+            exchange.admin().createSymbol("SPY", 2);
+        }
+        execute("ALTER TABLE symbol DROP COLUMN decimals", "PRAGMA user_version = 4");
+
+        try (var exchange = Exchange.open(file)) {
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0)), symbols(exchange));
+            exchange.admin().setDecimals("SPY", 2);
+        }
+        try (var exchange = Exchange.open(file)) {
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2)), symbols(exchange));
+        }
+    }
+
     @Test
     void idsAreNotReused() {
         long rejected;
@@ -262,7 +296,7 @@ class SqliteJournalTest {
                 .anyMatch(c -> c.event() instanceof TraderEvent.Canceled e && e.reason() == CancelReason.REQUESTED));
             assertEquals(lastOrderId + 1, alice.submit("SPY", order(SELL, 100, 1)).orderId());
         }
-        assertEquals(4, query("PRAGMA user_version"));
+        assertEquals(5, query("PRAGMA user_version"));
     }
 
     @Test
@@ -275,7 +309,7 @@ class SqliteJournalTest {
             candles = exchange.history().candles("SPY", interval, Instant.EPOCH);
         }
         assertFalse(candles.isEmpty());
-        execute("DROP TABLE candle", "DROP TABLE position", "PRAGMA user_version = 2");
+        execute("DROP TABLE candle", "DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals", "PRAGMA user_version = 2");
 
         // Once: the second time they are not added again
         for (int i = 0; i < 2; i++) {
@@ -294,7 +328,7 @@ class SqliteJournalTest {
             for (var name : TRADERS) positions.put(name, exchange.history().positions(name));
         }
         assertFalse(positions.get("alice").isEmpty());
-        execute("DROP TABLE position", "PRAGMA user_version = 3");
+        execute("DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals", "PRAGMA user_version = 3");
 
         // Once: the second time they are not added again
         for (int i = 0; i < 2; i++) {

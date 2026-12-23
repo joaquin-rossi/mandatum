@@ -67,8 +67,8 @@ public class MandatumClient {
             .DELETE());
     }
 
-    public void createSymbol(String token, String symbol) {
-        send(HttpRequest.newBuilder(properties.resolve("/admin/symbols/" + symbol))
+    public void createSymbol(String token, String symbol, int decimals) {
+        send(HttpRequest.newBuilder(properties.resolve("/admin/symbols/" + symbol + "?decimals=" + decimals))
             .header("Authorization", bearer(token))
             .POST(HttpRequest.BodyPublishers.noBody()));
     }

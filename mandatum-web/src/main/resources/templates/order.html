@@ -33,10 +33,10 @@
             <div><dt>Symbol</dt><dd><a th:href="@{/market/{s}(s=${details.symbol})}" th:text="${details.symbol}"></a></dd></div>
             <div><dt>Side</dt><dd th:text="${@fmt.side(details.side)}" th:classappend="${details.side == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Quantity</dt><dd th:text="${@fmt.number(details.qty)}"></dd></div>
-            <div><dt>Limit price</dt><dd th:text="${@fmt.number(details.price)}"></dd></div>
+            <div><dt>Limit price</dt><dd th:text="${@fmt.price(details.symbol, details.price)}"></dd></div>
             <div th:if="${details.open or details.status != 'CANCELED'}"><dt>Remaining</dt><dd th:text="${@fmt.number(details.remaining)}"></dd></div>
             <div th:unless="${details.open or details.status != 'CANCELED'}"><dt>Canceled</dt><dd th:text="${@fmt.number(details.unfilled)}"></dd></div>
-            <div><dt>Average price</dt><dd th:text="${details.averagePrice != null} ? ${@fmt.decimal(details.averagePrice)} : '–'"></dd></div>
+            <div><dt>Average price</dt><dd th:text="${details.averagePrice != null} ? ${@fmt.average(details.symbol, details.averagePrice)} : '–'"></dd></div>
         </dl>
     </section>
 
@@ -52,7 +52,7 @@
             <tr th:each="e : ${history.items}">
                 <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
                 <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
-                <td><span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
+                <td><span th:text="${e.text(@fmt.decimals(details.symbol))}"></span><th:block th:if="${e.tradeId != null}"> · <a
                     th:href="@{/market/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>
             </tbody>

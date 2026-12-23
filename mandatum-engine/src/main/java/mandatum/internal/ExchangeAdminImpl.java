@@ -9,7 +9,12 @@ class ExchangeAdminImpl implements ExchangeAdmin {
     private final ExchangeImpl exchange;
 
     @Override
-    public void createSymbol(String symbol) {
-        exchange.createSymbol(symbol);
+    public void createSymbol(String symbol, int decimals) {
+        exchange.createSymbol(symbol, decimals);
+    }
+
+    @Override
+    public void setDecimals(String symbol, int decimals) {
+        exchange.setDecimals(symbol, decimals);
     }
 }

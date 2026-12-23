@@ -25,7 +25,10 @@ import mandatum.SymbolExistsException;
 import mandatum.UnknownSymbolException;
 
 class ExchangeImpl implements Exchange {
+    private static final int MAX_DECIMALS = 8;
+
     private final Map<String, Book> symbols = new LinkedHashMap<>();
+    private final Map<String, Integer> decimals = new LinkedHashMap<>();
     private final AtomicLong nextOrderId = new AtomicLong();
     private final AtomicLong nextTradeId = new AtomicLong();
     private final EventTraderView traderView = new EventTraderView();
@@ -50,7 +53,7 @@ class ExchangeImpl implements Exchange {
     }
 
     private void restore(Journal.State state) {
-        for (var symbol : state.symbols()) addBook(symbol);
+        for (var s : state.symbols()) addBook(s.symbol(), s.decimals());
         for (var order : state.openOrders()) getBook(order.symbol()).restore(order);
         nextOrderId.set(state.nextOrderId());
         nextTradeId.set(state.nextTradeId());
@@ -70,7 +73,8 @@ class ExchangeImpl implements Exchange {
         journal.await(done);
     }
 
-    private void addBook(String symbol) {
+    private void addBook(String symbol, int decimals) {
+        this.decimals.put(symbol, decimals);
         symbols.put(symbol, new Book(symbol, nextTradeId::getAndIncrement, this::publish));
     }
 
@@ -89,21 +93,42 @@ class ExchangeImpl implements Exchange {
         return journal.history();
     }
 
-    void createSymbol(String symbol) {
+    void createSymbol(String symbol, int decimals) {
         Objects.requireNonNull(symbol, "symbol");
+        checkDecimals(decimals);
         journal.check();
-        await(addSymbol(symbol));
+        await(addSymbol(symbol, decimals));
+    }
+
+    void setDecimals(String symbol, int decimals) {
+        checkDecimals(decimals);
+        journal.check();
+        await(changeDecimals(symbol, decimals));
+    }
+
+    private static void checkDecimals(int decimals) {
+        if (decimals < 0 || decimals > MAX_DECIMALS) throw new IllegalArgumentException("The decimals must be from 0 to " + MAX_DECIMALS);
     }
 
     synchronized
-    private CompletableFuture<Void> addSymbol(String symbol) {
+    private CompletableFuture<Void> changeDecimals(String symbol, int decimals) {
+        getBook(symbol);
+        this.decimals.put(symbol, decimals);
+        return publish(new ExchangeUpdate.DecimalsChanged(symbol, decimals));
+    }
+
+    private CompletableFuture<Void> publish(ExchangeUpdate symbol) {
+        return journal.append(new Journal.Entry(Instant.now(), symbol, List.of()), () -> dispatcher.publish(symbol));
+    }
+
+    synchronized
+    private CompletableFuture<Void> addSymbol(String symbol, int decimals) {
         if (symbols.containsKey(symbol)) {
             throw new SymbolExistsException(symbol);
         }
 
-        addBook(symbol);
-        return journal.append(new Journal.Entry(Instant.now(), symbol, List.of()),
-            () -> dispatcher.publish(new ExchangeUpdate.SymbolCreated(symbol)));
+        addBook(symbol, decimals);
+        return publish(new ExchangeUpdate.SymbolCreated(symbol, decimals));
     }
 
     @Override
@@ -134,7 +159,7 @@ class ExchangeImpl implements Exchange {
         var listener = exchangeView.listener(consumer);
         CompletableFuture<Void> started;
         synchronized (this) {
-            var created = List.copyOf(symbols.keySet());
+            var created = decimals.entrySet().stream().map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue())).toList();
             started = inOrder(() -> exchangeView.start(listener, created));
         }
         await(started);

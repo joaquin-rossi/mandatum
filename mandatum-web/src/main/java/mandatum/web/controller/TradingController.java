@@ -1,6 +1,7 @@
 package mandatum.web.controller;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -19,6 +20,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
+import mandatum.web.client.MarketData;
 import mandatum.web.client.OpenOrder;
 import mandatum.web.client.Position;
 import mandatum.web.view.Format;
@@ -39,11 +41,12 @@ public class TradingController {
     }
 
     // What the order form is filled with when the order was not accepted
-    public record OrderInput(String side, Long price, Long qty) implements Serializable {}
+    public record OrderInput(String side, BigDecimal price, Long qty) implements Serializable {}
 
     private static final int POSITIONS_PAGE = 10, ORDERS_PAGE = 10, ACTIVITY_PAGE = 10;
 
     private final MandatumClient client;
+    private final MarketData market;
 
     // Also shown when the exchange is down, to say so.
     // activity: where each page after the first one starts, up to the current one. So a page is always the same,
@@ -93,16 +96,26 @@ public class TradingController {
     @PostMapping("/orders")
     String submit(@AuthenticationPrincipal WebUser user,
                   @RequestParam String symbol, @RequestParam String side,
-                  @RequestParam long price, @RequestParam long qty, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+                  @RequestParam BigDecimal price, @RequestParam long qty, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
-            var result = client.submit(user.getToken(), symbol, side, price, qty);
+            var book = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol));
+            long units = units(price, book.decimals());
+            var result = client.submit(user.getToken(), symbol, side, units, qty);
             redirect.addFlashAttribute("notice", new OrderNotice(false, "", result.orderId(),
-                " submitted: " + Format.side(side) + " " + Format.number(qty) + " " + symbol + " @ " + Format.number(price), result.selfTrades()));
+                " submitted: " + Format.side(side) + " " + Format.number(qty) + " " + symbol + " @ " + Format.price(units, book.decimals()), result.selfTrades()));
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("orderError", e.getMessage());
             redirect.addFlashAttribute("order", new OrderInput(side, price, qty));
         }
         return "redirect:" + safe(back);
+    }
+
+    private static long units(BigDecimal price, int decimals) {
+        try {
+            return price.movePointRight(decimals).longValueExact();
+        } catch (ArithmeticException e) {
+            throw new MandatumClient.RequestFailedException("The price must be a multiple of " + Format.price(1L, decimals));
+        }
     }
 
     @PostMapping("/orders/{orderId}/cancel")

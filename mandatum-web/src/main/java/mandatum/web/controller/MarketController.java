@@ -44,7 +44,7 @@ public class MarketController {
     }
 
     @GetMapping("/market/{symbol}")
-    String symbol(@PathVariable String symbol, @RequestParam(defaultValue = "1") long group,
+    String symbol(@PathVariable String symbol, @RequestParam(defaultValue = "0") long group,
                   @RequestParam(defaultValue = "") String range, @RequestParam(defaultValue = "") String chart, Model model, RedirectAttributes redirect) {
         var book = market.book(symbol);
         if (book.isEmpty()) {
@@ -56,9 +56,9 @@ public class MarketController {
         boolean candles = chart.equals("candles");
         var now = Instant.now();
         model.addAttribute("style", candles ? "candles" : "line");
-        model.addAttribute("chart", PriceChart.of(book.get().candles(chartRange, chartRange.from(now)), chartRange, candles, now));
+        model.addAttribute("chart", PriceChart.of(book.get().candles(chartRange, chartRange.from(now)), chartRange, candles, book.get().decimals(), now));
         model.addAttribute("ranges", ChartRange.values());
-        model.addAttribute("view", BookView.of(book.get().depth(), group));
+        model.addAttribute("view", BookView.of(book.get().depth(), group, book.get().decimals()));
         model.addAttribute("unavailable", market.unavailable());
         return "symbol";
     }

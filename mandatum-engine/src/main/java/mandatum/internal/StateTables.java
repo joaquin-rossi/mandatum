@@ -16,7 +16,8 @@ class StateTables {
         """
         CREATE TABLE IF NOT EXISTS symbol (
             position INTEGER PRIMARY KEY,
-            name TEXT NOT NULL UNIQUE
+            name TEXT NOT NULL UNIQUE,
+            decimals INTEGER NOT NULL DEFAULT 0
         )""",
         // position: when it got on the book, which gives its priority among the orders at its price
         """
@@ -39,6 +40,7 @@ class StateTables {
     };
 
     private final PreparedStatement addSymbol;
+    private final PreparedStatement updateSymbol;
     private final PreparedStatement addOrder;
     private final PreparedStatement updateOrder;
     private final PreparedStatement removeOrder;
@@ -47,7 +49,8 @@ class StateTables {
     private long nextTradeId;
 
     StateTables(Connection connection) throws SQLException {
-        addSymbol = connection.prepareStatement("INSERT INTO symbol (name) VALUES (?)");
+        addSymbol = connection.prepareStatement("INSERT INTO symbol (name, decimals) VALUES (?, ?)");
+        updateSymbol = connection.prepareStatement("UPDATE symbol SET decimals = ? WHERE name = ?");
         addOrder = connection.prepareStatement("INSERT INTO open_order (order_id, symbol, participant, side, price, remaining) VALUES (?, ?, ?, ?, ?, ?)");
         updateOrder = connection.prepareStatement("UPDATE open_order SET remaining = ? WHERE order_id = ?");
         removeOrder = connection.prepareStatement("DELETE FROM open_order WHERE order_id = ?");
@@ -67,9 +70,18 @@ class StateTables {
 
     // After the last entry of the transaction, saveIds() has to be called
     void apply(Journal.Entry entry) throws SQLException {
-        if (entry.createdSymbol() != null) {
-            addSymbol.setString(1, entry.createdSymbol());
-            updateOne(addSymbol);
+        switch (entry.symbol()) {
+            case ExchangeUpdate.SymbolCreated s -> {
+                addSymbol.setString(1, s.symbol());
+                addSymbol.setInt(2, s.decimals());
+                updateOne(addSymbol);
+            }
+            case ExchangeUpdate.DecimalsChanged s -> {
+                updateSymbol.setInt(1, s.decimals());
+                updateSymbol.setString(2, s.symbol());
+                updateOne(updateSymbol);
+            }
+            case null, default -> {}
         }
         for (var event : entry.events()) apply(event);
     }
@@ -128,11 +140,11 @@ class StateTables {
     }
 
     Journal.State read(Connection connection) throws SQLException {
-        var symbols = new ArrayList<String>();
+        var symbols = new ArrayList<ExchangeUpdate.SymbolCreated>();
         var orders = new ArrayList<BookEvent.Rested>();
         try (var statement = connection.createStatement()) {
-            try (var row = statement.executeQuery("SELECT name FROM symbol ORDER BY position")) {
-                while (row.next()) symbols.add(row.getString("name"));
+            try (var row = statement.executeQuery("SELECT * FROM symbol ORDER BY position")) {
+                while (row.next()) symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals")));
             }
             try (var row = statement.executeQuery("SELECT * FROM open_order ORDER BY position")) {
                 while (row.next()) orders.add(order(row));

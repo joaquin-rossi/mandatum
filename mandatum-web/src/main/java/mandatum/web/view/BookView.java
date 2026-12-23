@@ -17,7 +17,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
 
     public record Row(long price, long qty, long total) {}
 
-    public static BookView of(MarketData.Depth depth, long group) {
+    public static BookView of(MarketData.Depth depth, long group, int decimals) {
         var bids = rows(depth.bids());
         var asks = rows(depth.asks());
 
@@ -25,25 +25,36 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
         if (!bids.isEmpty() && !asks.isEmpty()) {
             long bid = bids.getFirst().price(), ask = asks.getFirst().price();
             var midPrice = BigDecimal.valueOf(bid).add(BigDecimal.valueOf(ask)).divide(BigDecimal.TWO);
-            spread = Format.number(ask - bid);
-            mid = Format.decimal(midPrice);
+            spread = Format.price(ask - bid, decimals);
+            mid = Format.average(midPrice, decimals);
             spreadPercent = BigDecimal.valueOf(ask - bid).movePointRight(2)
                 .divide(midPrice, 2, RoundingMode.HALF_UP).toPlainString() + "%";
         }
-        if (!isPowerOfTen(group)) group = 1;
+        if (!isPowerOfTen(group)) group = usualGroup(bids, asks);
         var groups = groups(bids, asks, group);
         var shownBids = rows(grouped(depth.bids(), group, false)).stream().limit(MAX_ROWS).toList();
         var shownAsks = rows(grouped(depth.asks(), group, true)).stream().limit(MAX_ROWS).toList();
-        return new BookView(shownBids, shownAsks, spread, spreadPercent, mid, DepthChart.of(bids, asks), group, groups);
+        return new BookView(shownBids, shownAsks, spread, spreadPercent, mid, DepthChart.of(depth, decimals), group, groups);
     }
 
     // One by one, and about 0.1%, 1% and 10% of the price. Also the chosen one, which stays when the price
     // moves to where it would not be offered.
     private static List<Long> groups(List<Row> bids, List<Row> asks, long chosen) {
-        long price = bids.isEmpty() && asks.isEmpty() ? 1 : (bids.isEmpty() ? asks : bids).getFirst().price();
+        long price = bestPrice(bids, asks);
         long magnitude = 1;
         while (price / magnitude >= 10) magnitude *= 10;
         return LongStream.of(1, magnitude / 1000, magnitude / 100, magnitude / 10, chosen).filter(g -> g > 0).distinct().sorted().boxed().toList();
+    }
+
+    // The first with which the rows of a side cover 0.5% of the price
+    private static long usualGroup(List<Row> bids, List<Row> asks) {
+        long group = 1;
+        while (group * MAX_ROWS < bestPrice(bids, asks) / 200) group *= 10;
+        return group;
+    }
+
+    private static long bestPrice(List<Row> bids, List<Row> asks) {
+        return bids.isEmpty() && asks.isEmpty() ? 1 : (bids.isEmpty() ? asks : bids).getFirst().price();
     }
 
     private static boolean isPowerOfTen(long value) {
@@ -96,27 +107,34 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
         // As a fraction of the mid price, and at least this many ticks for low prices
         static final double MAX_RANGE = 0.1, MIN_TICKS = 5;
 
-        static DepthChart of(List<Row> bids, List<Row> asks) {
+        // In how many parts each side is, at most: with more it would be a curve and could not be pointed at
+        static final int MAX_STEPS = 25;
+
+        static DepthChart of(MarketData.Depth depth, int decimals) {
+            var bids = rows(depth.bids());
+            var asks = rows(depth.asks());
             if (bids.isEmpty() && asks.isEmpty()) {
                 return new DepthChart(true, "", "", "", "", 0, 0, List.of(), List.of(), List.of());
             }
-            // Centered on the mid price and wide enough for every level, but no further than MAX_RANGE:
+            // Centered on the mid price and wide enough for nearly all the quantity, but no further than MAX_RANGE:
             // otherwise a single order far away would flatten the rest
             double bestBid = (bids.isEmpty() ? asks : bids).getFirst().price();
             double bestAsk = (asks.isEmpty() ? bids : asks).getFirst().price();
             double mid = (bestBid + bestAsk) / 2;
             double furthest = Math.max(
-                bids.isEmpty() ? 0 : mid - bids.getLast().price(),
-                asks.isEmpty() ? 0 : asks.getLast().price() - mid);
+                bids.isEmpty() ? 0 : mid - end(bids),
+                asks.isEmpty() ? 0 : end(asks) - mid);
             double limit = Math.max(MIN_TICKS, Math.max(mid * MAX_RANGE, (bestAsk - bestBid) * 2));
             // In round steps, so the scale does not change each time the book does
-            double range = Rounding.up(Math.min(limit, furthest) * 1.15 + 1);
-            double step = Math.max(1, range / 10);
+            double step = Rounding.step(Math.min(limit, furthest) / 10);
+            // Half a step more, which is what the center may be off
+            double range = Math.ceil(Math.min(limit, furthest) / step + 0.5) * step;
             double center = Math.round(mid / step) * step;
             long low = (long) Math.max(0, Math.floor(center - range));
             long high = (long) Math.ceil(center + range);
-            bids = bids.stream().filter(r -> r.price() >= low).toList();
-            asks = asks.stream().filter(r -> r.price() <= high).toList();
+            long group = (long) Rounding.step(range / MAX_STEPS);
+            bids = rows(grouped(depth.bids().stream().filter(l -> l.price() >= low).toList(), group, false));
+            asks = rows(grouped(depth.asks().stream().filter(l -> l.price() <= high).toList(), group, true));
             long maxDepth = Math.max(bids.isEmpty() ? 0 : bids.getLast().total(), asks.isEmpty() ? 0 : asks.getLast().total());
 
             var scale = new Scale(low, high, maxDepth);
@@ -125,14 +143,20 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
 
             double spreadX = 0, spreadWidth = 0;
             if (!bids.isEmpty() && !asks.isEmpty()) {
-                spreadX = scale.x(bids.getFirst().price());
-                spreadWidth = scale.x(asks.getFirst().price()) - spreadX;
+                spreadX = scale.x((long) bestBid);
+                spreadWidth = scale.x((long) bestAsk) - spreadX;
             }
             var hover = new ArrayList<Step>();
             addSteps(hover, "bid", bids, scale, low);
             addSteps(hover, "ask", asks, scale, high);
             return new DepthChart(false, bid.area, bid.line, ask.area, ask.line, spreadX, spreadWidth,
-                hover, ticks(scale), qtyTicks(scale));
+                hover, ticks(scale, decimals), qtyTicks(scale));
+        }
+
+        // The price up to which nearly all the quantity of a side is
+        private static long end(List<Row> rows) {
+            double enough = rows.getLast().total() * 0.98;
+            return rows.stream().filter(r -> r.total() >= enough).findFirst().orElseThrow().price();
         }
 
         private static void addSteps(List<Step> steps, String side, List<Row> rows, Scale scale, long end) {
@@ -149,15 +173,15 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
         }
 
         // Round prices, as many as fit with their length
-        private static List<Tick> ticks(Scale scale) {
-            int length = Format.number(scale.high).length();
+        private static List<Tick> ticks(Scale scale, int decimals) {
+            int length = Format.price(scale.high, decimals).length();
             int max = length <= 7 ? 10 : length <= 11 ? 6 : 2;
             var ticks = new ArrayList<Tick>();
             double step = Rounding.step((double) (scale.high - scale.low) / max);
             for (double price = Math.ceil(scale.low / step) * step; price <= scale.high; price += step) {
                 var left = percent(scale.x((long) price), WIDTH);
                 // Those at the ends would be cut
-                if (left >= 4 && left <= 96) ticks.add(new Tick(Format.number((long) price), left));
+                if (left >= 4 && left <= 96) ticks.add(new Tick(Format.price((long) price, decimals), left));
             }
             return ticks;
         }
@@ -173,8 +197,9 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
         }
 
         private record Scale(long low, long high, long maxDepth) {
+            // Grouped, a price may be a bit further than the ends
             double x(long price) {
-                return round((price - low) * WIDTH / (high - low));
+                return round((Math.clamp(price, low, high) - low) * WIDTH / (high - low));
             }
 
             // Some room above the deepest side

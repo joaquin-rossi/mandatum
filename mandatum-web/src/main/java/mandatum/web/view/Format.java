@@ -1,8 +1,6 @@
 package mandatum.web.view;
 
 import java.math.BigDecimal;
-import java.text.DecimalFormat;
-import java.text.DecimalFormatSymbols;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -11,9 +9,17 @@ import java.util.Locale;
 
 import org.springframework.stereotype.Component;
 
-// How values are written on the pages; templates use it as @fmt
+import mandatum.web.client.MarketData;
+
+import lombok.RequiredArgsConstructor;
+
+// How values are written on the pages; templates use it as @fmt. Prices are whole numbers everywhere else: here
+// their last digits, as many as the decimals of the symbol, go after the point.
 @Component("fmt")
+@RequiredArgsConstructor
 public class Format {
+    private final MarketData market;
+
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
@@ -58,8 +64,31 @@ public class Format {
         return value == null ? "–" : String.format(Locale.US, "%,d", value);
     }
 
-    public static String decimal(BigDecimal value) {
-        return new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US)).format(value);
+    public int decimals(String symbol) {
+        return market.book(symbol).map(MarketData.SymbolBook::decimals).orElse(0);
+    }
+
+    public String price(String symbol, Long price) {
+        return price(price, decimals(symbol));
+    }
+
+    // Always with all the decimals, so they line up
+    public static String price(Long price, int decimals) {
+        return price == null ? "–" : average(BigDecimal.valueOf(price), decimals);
+    }
+
+    // An average, which may be between two prices
+    public String average(String symbol, BigDecimal price) {
+        return average(price, decimals(symbol));
+    }
+
+    public static String average(BigDecimal price, int decimals) {
+        return String.format(Locale.US, "%,." + decimals + "f", price.movePointLeft(decimals));
+    }
+
+    // For the inputs, which take no thousands separators
+    public static String input(Long price, int decimals) {
+        return price == null ? null : BigDecimal.valueOf(price, decimals).toPlainString();
     }
 
     public static String side(String side) {

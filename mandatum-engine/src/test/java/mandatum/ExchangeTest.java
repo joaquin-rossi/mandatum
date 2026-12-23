@@ -138,9 +138,25 @@ class ExchangeTest {
     void exchangeSubscriptionStartsWithTheExistingSymbols() {
         var events = new ArrayList<ExchangeEvent>();
         exchange.subscribe(events::add);
-        exchange.admin().createSymbol("QQQ");
+        exchange.admin().createSymbol("QQQ", 2);
 
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY"), new ExchangeEvent.SymbolCreated("QQQ")), events);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0), new ExchangeEvent.SymbolCreated("QQQ", 2)), events);
+    }
+
+    @Test
+    void theDecimalsOfASymbolCanChange() {
+        var events = new ArrayList<ExchangeEvent>();
+        exchange.subscribe(events::add);
+        exchange.admin().setDecimals("SPY", 2);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0), new ExchangeEvent.DecimalsChanged("SPY", 2)), events);
+
+        events.clear();
+        exchange.subscribe(events::add);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2)), events);
+
+        assertThrows(UnknownSymbolException.class, () -> exchange.admin().setDecimals("XXX", 2));
+        assertThrows(IllegalArgumentException.class, () -> exchange.admin().setDecimals("SPY", -1));
+        assertThrows(IllegalArgumentException.class, () -> exchange.admin().createSymbol("QQQ", 9));
     }
 
     @Test

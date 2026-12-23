@@ -27,7 +27,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
 
     private static final double BAR = 0.6, MARGIN = (1 - BAR) / 2;
 
-    public static PriceChart of(List<Candle> candles, ChartRange range, boolean asCandles, Instant now) {
+    public static PriceChart of(List<Candle> candles, ChartRange range, boolean asCandles, int decimals, Instant now) {
         var from = range.from(now);
         var times = times(range, from);
         if (candles.isEmpty()) {
@@ -56,10 +56,10 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
         }
         line.append("H").append(range.count());
 
-        return new PriceChart(range, false, (last > open ? "+" : "") + Format.number(last - open), percent(open, last), Long.signum(last - open),
+        return new PriceChart(range, false, (last > open ? "+" : "") + Format.price(last - open, decimals), percent(open, last), Long.signum(last - open),
             high, low, volume, line.toString(), line + "V100H" + first + "z",
             asCandles ? candles(points, first, y) : null, volumes.toString(),
-            points, y.ticks(last), times, last, y.top(last), Format.number((long) y.high).length());
+            points, y.ticks(last, decimals), times, last, y.top(last), Format.price((long) y.high, decimals).length());
     }
 
     private static List<Point> points(List<Candle> candles, ChartRange range, Instant from, Scale y) {
@@ -134,10 +134,10 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
             return round((high - price) * 100 / (high - low));
         }
 
-        List<PriceTick> ticks(long last) {
+        List<PriceTick> ticks(long last, int decimals) {
             var ticks = new ArrayList<PriceTick>();
             for (double price = low + step; price < high; price += step) {
-                ticks.add(new PriceTick(Format.number((long) price), top(price), Math.abs(top(price) - top(last)) > 12));
+                ticks.add(new PriceTick(Format.price((long) price, decimals), top(price), Math.abs(top(price) - top(last)) > 12));
             }
             return ticks;
         }

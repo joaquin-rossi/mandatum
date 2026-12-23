@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head(${book.symbol})}"></head>
-<body>
+<body th:with="decimals=${book.decimals}">
 <header th:replace="~{fragments/layout :: header('market', true)}"></header>
 <main class="page">
     <div class="page-title">
         <h1><a th:href="@{/}" class="crumb">Market</a> / <span th:text="${book.symbol}">SPY</span></h1>
         <div class="last" data-live="last" th:data-topics="'symbol:' + ${book.symbol}" th:with="t=${book.lastTrade}">
-            <span class="muted">Last</span> <strong th:text="${@fmt.number(t?.price)}" th:classappend="${t} ? (${t.aggressorSide == 'BUY'} ? 'bid' : 'ask')">502</strong>
+            <span class="muted">Last</span> <strong th:text="${@fmt.price(t?.price, decimals)}" th:classappend="${t} ? (${t.aggressorSide == 'BUY'} ? 'bid' : 'ask')">502</strong>
         </div>
         <button th:if="${user.trader}" type="button" class="primary" id="trade" aria-haspopup="dialog">Trade</button>
     </div>
@@ -26,13 +26,13 @@
         </div>
         <dl class="stats">
             <div><dt>Change</dt><dd th:classappend="${chart.direction > 0} ? 'bid' : (${chart.direction < 0} ? 'ask')" th:text="${chart.empty} ? '–' : ${chart.changePercent}" th:title="${chart.change}">+0.80%</dd></div>
-            <div><dt>High</dt><dd th:text="${@fmt.number(chart.high)}">505</dd></div>
-            <div><dt>Low</dt><dd th:text="${@fmt.number(chart.low)}">484</dd></div>
+            <div><dt>High</dt><dd th:text="${@fmt.price(chart.high, decimals)}">505</dd></div>
+            <div><dt>Low</dt><dd th:text="${@fmt.price(chart.low, decimals)}">484</dd></div>
             <div><dt>Volume</dt><dd th:text="${@fmt.number(chart.volume)}">1,000</dd></div>
         </dl>
         <div class="price-chart" th:style="'--gutter:' + ${chart.gutter}">
             <div th:if="${chart.empty}" class="chart-empty empty" th:text="'No trades in the last ' + ${chart.range.text}">No trades in the last 24 hours</div>
-            <div th:unless="${chart.empty}" class="price-plot" th:classappend="${chart.candles} ? 'with-candles'" th:with="last=${@fmt.number(chart.last)}">
+            <div th:unless="${chart.empty}" class="price-plot" th:classappend="${chart.candles} ? 'with-candles'" th:with="last=${@fmt.price(chart.last, decimals)}">
                 <svg class="prices" th:viewBox="'0 0 ' + ${chart.range.count} + ' 100'" preserveAspectRatio="none" role="img"
                      th:attr="aria-label='Price in the last ' + ${chart.range.text} + ', ' + ${chart.changePercent} + ', now ' + ${last}">
                     <line th:each="t : ${chart.prices}" class="chart-grid" x1="0" th:attr="x2=${chart.range.count},y1=${t.top},y2=${t.top}"/>
@@ -62,11 +62,11 @@
                             <dt class="chart-tip-title"><time th:data-show="${interval < 60} ? 'second' : 'day minute'" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
                             <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
                             <th:block th:if="${chart.candles}">
-                                <dt>Open</dt><dd th:text="${@fmt.number(p.open)}"></dd>
-                                <dt>High</dt><dd th:text="${@fmt.number(p.high)}"></dd>
-                                <dt>Low</dt><dd th:text="${@fmt.number(p.low)}"></dd>
+                                <dt>Open</dt><dd th:text="${@fmt.price(p.open, decimals)}"></dd>
+                                <dt>High</dt><dd th:text="${@fmt.price(p.high, decimals)}"></dd>
+                                <dt>Low</dt><dd th:text="${@fmt.price(p.low, decimals)}"></dd>
                             </th:block>
-                            <dt>Last</dt><dd th:text="${@fmt.number(p.price)}"></dd>
+                            <dt>Last</dt><dd th:text="${@fmt.price(p.price, decimals)}"></dd>
                             <dt>Trades</dt><dd th:text="${@fmt.number(p.trades)}"></dd>
                         </dl>
                     </div>
@@ -84,7 +84,7 @@
             <div class="panel-head">
                 <h2>Order book</h2>
                 <div class="groups" th:if="${view.groups.size() > 1}">Group by
-                    <a th:each="g : ${view.groups}" data-swap th:href="@{/market/{s}(s=${book.symbol},range=${chart.range.label},chart=${style},group=${g})}" th:attrappend="aria-current=${g == view.group} ? 'true'" th:text="${@fmt.number(g)}">10</a>
+                    <a th:each="g : ${view.groups}" data-swap th:href="@{/market/{s}(s=${book.symbol},range=${chart.range.label},chart=${style},group=${g})}" th:attrappend="aria-current=${g == view.group} ? 'true'" th:text="${@fmt.price(g, decimals)}">10</a>
                 </div>
             </div>
             <!-- Always present, with dashes when a side is empty, so it never moves the levels -->
@@ -97,14 +97,14 @@
                 <div class="levels bids">
                     <div class="level head"><span class="total">Total</span><span>Qty</span><span>Bid</span></div>
                     <div class="level" th:each="r : ${view.bids}" th:data-key="${r.price}" th:style="'--bar:' + ${view.bar(r)} + '%'">
-                        <span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="bid" th:text="${@fmt.number(r.price)}"></span>
+                        <span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="bid" th:text="${@fmt.price(r.price, decimals)}"></span>
                     </div>
                     <div th:if="${#lists.isEmpty(view.bids)}" class="empty">No bids</div>
                 </div>
                 <div class="levels asks">
                     <div class="level head"><span>Ask</span><span>Qty</span><span class="total">Total</span></div>
                     <div class="level" th:each="r : ${view.asks}" th:data-key="${r.price}" th:style="'--bar:' + ${view.bar(r)} + '%'">
-                        <span class="ask" th:text="${@fmt.number(r.price)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span>
+                        <span class="ask" th:text="${@fmt.price(r.price, decimals)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span>
                     </div>
                     <div th:if="${#lists.isEmpty(view.asks)}" class="empty">No asks</div>
                 </div>
@@ -137,7 +137,7 @@
                                  th:data-key="${p.side} + ${p.price}" th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--depth:' + ${p.height} + '%'">
                                 <dl class="depth-tip chart-tip">
                                     <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
-                                    <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.number(p.price)}"></dd>
+                                    <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.price(p.price, decimals)}"></dd>
                                     <dt>Total</dt><dd th:text="${@fmt.number(p.total)}"></dd>
                                 </dl>
                             </div>
@@ -162,9 +162,9 @@
             <div data-live="quote" th:data-topics="'symbol:' + ${book.symbol}" th:with="s=${book.summary}">
                 <input type="hidden" name="back" th:value="@{/market/{s}(s=${book.symbol},range=${chart.range.label},chart=${style},group=${view.group})}">
                 <div class="quote">
-                    <span>Bid <button type="button" class="link bid" title="Use this price" th:disabled="${s.bestBid == null}" th:data-price="${s.bestBid?.price}" th:text="${@fmt.number(s.bestBid?.price)}">498</button></span>
-                    <span>Ask <button type="button" class="link ask" title="Use this price" th:disabled="${s.bestAsk == null}" th:data-price="${s.bestAsk?.price}" th:text="${@fmt.number(s.bestAsk?.price)}">502</button></span>
-                    <span>Last <button type="button" class="link" title="Use this price" th:disabled="${s.lastTrade == null}" th:data-price="${s.lastTrade?.price}" th:text="${@fmt.number(s.lastTrade?.price)}">500</button></span>
+                    <span>Bid <button type="button" class="link bid" title="Use this price" th:disabled="${s.bestBid == null}" th:with="price=${@fmt.input(s.bestBid?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.price(s.bestBid?.price, decimals)}">498</button></span>
+                    <span>Ask <button type="button" class="link ask" title="Use this price" th:disabled="${s.bestAsk == null}" th:with="price=${@fmt.input(s.bestAsk?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.price(s.bestAsk?.price, decimals)}">502</button></span>
+                    <span>Last <button type="button" class="link" title="Use this price" th:disabled="${s.lastTrade == null}" th:with="price=${@fmt.input(s.lastTrade?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.price(s.lastTrade?.price, decimals)}">500</button></span>
                 </div>
             </div>
             <fieldset class="side">
@@ -176,7 +176,7 @@
                 <input type="number" name="qty" th:value="${order?.qty}" min="1" step="1" required autofocus>
             </label>
             <label>Price
-                <input type="number" name="price" th:value="${order?.price}" min="1" step="1" required>
+                <input type="number" name="price" th:with="step=${@fmt.input(1, decimals)}" th:value="${order?.price}" th:min="${step}" th:step="${step}" required>
             </label>
             <p th:if="${orderError}" class="ask" role="alert" th:text="${orderError}">The exchange is not available</p>
             <button type="submit" class="primary">Submit order</button>

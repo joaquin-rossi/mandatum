@@ -9,15 +9,24 @@ import tools.jackson.databind.JsonNode;
 
 import mandatum.web.view.Format;
 
-// A trader event as shown on the pages, or several fills of an order; tradeId is null unless it is a single fill
-public record TraderEventLine(Instant time, String type, String label, String symbol, long orderId, Long tradeId, String text) {
-    // changes: one event, or several fills of an order, newest first
+// A trader event as shown on the pages, or several fills of an order; tradeId is null unless it is a single fill.
+// changes: the event, or the fills, newest first
+public record TraderEventLine(Instant time, String type, String label, String symbol, long orderId, Long tradeId, List<JsonNode> changes) {
     static TraderEventLine of(List<JsonNode> changes) {
-        return changes.size() == 1 ? of(changes.getFirst()) : ofFills(changes);
+        var last = changes.getFirst();
+        var e = last.get("event");
+        var type = e.get("type").asString();
+        var tradeId = e.has("tradeId") && changes.size() == 1 ? e.get("tradeId").asLong() : null;
+        var label = type.equals("Filled") && e.get("remaining").asLong() > 0 ? "Partially filled" : Format.event(type);
+        return new TraderEventLine(Instant.parse(last.get("time").asString()), type, label, e.path("symbol").asString(), e.path("orderId").asLong(), tradeId, changes);
     }
 
-    private static TraderEventLine ofFills(List<JsonNode> changes) {
-        var last = of(changes.getFirst());
+    // decimals: those of the symbol's prices
+    public String text(int decimals) {
+        return changes.size() == 1 ? describe(type, changes.getFirst().get("event"), decimals) : describeFills(decimals);
+    }
+
+    private String describeFills(int decimals) {
         long qty = 0;
         var value = BigDecimal.ZERO;
         for (var change : changes) {
@@ -26,25 +35,14 @@ public record TraderEventLine(Instant time, String type, String label, String sy
             value = value.add(BigDecimal.valueOf(fill.get("price").asLong()).multiply(BigDecimal.valueOf(fill.get("qty").asLong())));
         }
         var average = value.divide(BigDecimal.valueOf(qty), 2, RoundingMode.HALF_UP);
-        return new TraderEventLine(last.time, last.type, last.label, last.symbol, last.orderId, null,
-            Format.number(qty) + " @ " + Format.decimal(average) + " average in " + Format.number((long) changes.size()) + " trades"
-                + left(changes.getFirst().get("event")));
+        return Format.number(qty) + " @ " + Format.average(average, decimals) + " average in " + Format.number((long) changes.size()) + " trades"
+            + left(changes.getFirst().get("event"));
     }
 
-    // change: the event and its time
-    static TraderEventLine of(JsonNode change) {
-        var time = Instant.parse(change.get("time").asString());
-        var e = change.get("event");
-        var type = e.get("type").asString();
-        var tradeId = e.has("tradeId") ? e.get("tradeId").asLong() : null;
-        var label = type.equals("Filled") && e.get("remaining").asLong() > 0 ? "Partially filled" : Format.event(type);
-        return new TraderEventLine(time, type, label, e.path("symbol").asString(), e.path("orderId").asLong(), tradeId, describe(type, e));
-    }
-
-    private static String describe(String type, JsonNode e) {
+    private static String describe(String type, JsonNode e, int decimals) {
         return switch (type) {
-            case "Submitted" -> Format.side(e.get("order").get("side").asString()) + " " + qtyAtPrice(e.get("order").get("limit"));
-            case "Filled" -> qtyAtPrice(e.get("fill")) + left(e);
+            case "Submitted" -> Format.side(e.get("order").get("side").asString()) + " " + qtyAtPrice(e.get("order").get("limit"), decimals);
+            case "Filled" -> qtyAtPrice(e.get("fill"), decimals) + left(e);
             case "Reduced" -> "to " + Format.number(e.get("remaining").asLong());
             case "Canceled" -> Format.number(e.get("remaining").asLong()) + " unfilled"
                 + (e.get("reason").asString().equals("SELF_TRADE") ? ", to avoid trading with your own newer order" : "");
@@ -58,7 +56,7 @@ public record TraderEventLine(Instant time, String type, String label, String sy
         return remaining > 0 ? ", " + Format.number(remaining) + " left" : "";
     }
 
-    private static String qtyAtPrice(JsonNode pq) {
-        return Format.number(pq.get("qty").asLong()) + " @ " + Format.number(pq.get("price").asLong());
+    private static String qtyAtPrice(JsonNode pq, int decimals) {
+        return Format.number(pq.get("qty").asLong()) + " @ " + Format.price(pq.get("price").asLong(), decimals);
     }
 }

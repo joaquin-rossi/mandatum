@@ -50,9 +50,10 @@ public class MarketData {
         var uri = properties.resolve("/exchange/events");
         down.add(uri.toString());
         SseStream.follow(client, uri, this::authorization, () -> up(uri), () -> down(uri), (type, data) -> {
-            if (type.equals("SymbolCreated")) {
-                var symbol = mapper.readTree(data).get("symbol").asString();
-                follow(symbol);
+            if (type.equals("SymbolCreated") || type.equals("DecimalsChanged")) {
+                var event = mapper.readTree(data);
+                var symbol = event.get("symbol").asString();
+                follow(symbol, event.get("decimals").asInt());
                 changed(symbol);
             }
         });
@@ -76,9 +77,11 @@ public class MarketData {
         return Optional.ofNullable(books.get(symbol));
     }
 
-    private void follow(String symbol) {
+    private void follow(String symbol, int decimals) {
         var book = new SymbolBook(symbol);
-        if (books.putIfAbsent(symbol, book) != null) return;
+        var followed = books.putIfAbsent(symbol, book);
+        (followed == null ? book : followed).decimals = decimals;
+        if (followed != null) return;
 
         var uri = properties.resolve("/symbols/" + symbol + "/events?types=LevelUpdated,Trade");
         down.add(uri.toString());
@@ -137,6 +140,8 @@ public class MarketData {
         private final TreeMap<Long, Long> asks = new TreeMap<>();
         private final Map<ChartRange, CandleSeries> candles = new EnumMap<>(ChartRange.class);
         private Trade lastTrade;
+        // How many of the last digits of the prices are written after the point
+        private volatile int decimals;
 
         SymbolBook(String symbol) {
             this.symbol = symbol;
@@ -145,6 +150,10 @@ public class MarketData {
 
         public String symbol() {
             return symbol;
+        }
+
+        public int decimals() {
+            return decimals;
         }
 
         // The level snapshot is resent on reconnect, so start from an empty book

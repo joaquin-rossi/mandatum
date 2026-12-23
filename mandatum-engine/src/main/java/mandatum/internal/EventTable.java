@@ -63,8 +63,8 @@ final class EventTable {
 
     static void insert(PreparedStatement insert, Journal.Entry entry) throws SQLException {
         var time = entry.time().toString();
-        if (entry.createdSymbol() != null) {
-            add(insert, time, SYMBOL_CREATED, entry.createdSymbol(), null, null, null, null, null, null, null);
+        if (entry.symbol() instanceof ExchangeUpdate.SymbolCreated created) {
+            add(insert, time, SYMBOL_CREATED, created.symbol(), null, null, null, null, null, null, null);
         }
         for (var event : entry.events()) add(insert, time, event);
     }
@@ -131,7 +131,7 @@ final class EventTable {
             while (row.next()) {
                 var time = time(row);
                 consumer.accept(row.getString("type").equals(SYMBOL_CREATED)
-                    ? new Journal.Entry(time, row.getString("symbol"), List.of())
+                    ? new Journal.Entry(time, new ExchangeUpdate.SymbolCreated(row.getString("symbol"), 0), List.of())
                     : new Journal.Entry(time, null, List.of(read(row))));
             }
         }

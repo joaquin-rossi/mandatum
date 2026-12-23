@@ -15,6 +15,9 @@
             <label>New symbol
                 <input type="text" name="symbol" maxlength="16" required>
             </label>
+            <label>Decimals
+                <input type="number" name="decimals" value="2" min="0" max="8" step="1" required>
+            </label>
             <button type="submit">Create symbol</button>
         </form>
     </section>
@@ -41,14 +44,14 @@
             <tbody>
             <tr th:each="r : ${rows}" th:with="s=${r.summary}" th:data-key="${s.symbol}">
                 <td class="symbol"><a th:href="@{/market/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a></td>
-                <td class="num" data-label="Last" th:text="${@fmt.number(s.lastTrade?.price)}"></td>
+                <td class="num" data-label="Last" th:text="${@fmt.price(s.symbol, s.lastTrade?.price)}"></td>
                 <td class="num change" th:classappend="${r.direction > 0} ? 'bid' : (${r.direction < 0} ? 'ask')" th:text="${r.change} ?: '–'"></td>
                 <td class="wide spark"><svg viewBox="0 0 96 100" preserveAspectRatio="none" aria-hidden="true"><path th:attr="d=${r.line}"/></svg></td>
                 <td class="num wide" th:text="${@fmt.number(r.volume)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestBid?.qty)}"></td>
-                <td class="num" data-label="Bid" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.number(s.bestBid?.price)}"></td>
+                <td class="num" data-label="Bid" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.price(s.symbol, s.bestBid?.price)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestAsk?.qty)}"></td>
-                <td class="num" data-label="Ask" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
+                <td class="num" data-label="Ask" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.price(s.symbol, s.bestAsk?.price)}"></td>
             </tr>
             <tr th:if="${#lists.isEmpty(rows)}">
                 <td colspan="9" class="empty">No symbols listed.</td>
