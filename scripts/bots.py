@@ -7,9 +7,10 @@ Between them they act for everybody in a market:
 - News move the price at once, and bring many trades.
 - Everybody else trades at the best prices, more when others do.
 
-    scripts/bots.py [SYMBOL] [--center 100] [--volatility 1] [--rate 100] [--server http://localhost:8080]
+    scripts/bots.py [SYMBOL] [--center 10000] [--volatility 1] [--rate 100] [--server http://localhost:8080]
 
-Ctrl+C stops them. Their orders stay on the book, and the next run goes on from the last price.
+Ctrl+C stops them. Their orders stay on the book, and the next run goes on from the last price,
+unless it is far from the center.
 """
 import argparse
 import json
@@ -238,7 +239,10 @@ def run(args):
     # 409: it already exists
     Client(args.server, "admin").send("POST", f"/admin/symbols/{args.symbol}", ignore=(409,))
     buyer, seller = Bot(args.server, args.symbol, "BUY"), Bot(args.server, args.symbol, "SELL")
-    market = Market(last_price(buyer.client, args.symbol) or args.center, args.center, args.volatility)
+    price = last_price(buyer.client, args.symbol)
+    if price is None or not args.center / 2 < price < args.center * 2:
+        price = args.center
+    market = Market(price, args.center, args.volatility)
     buyer.refresh()
     seller.refresh()
     print(f"{args.symbol} from {market.price:,.0f}. Ctrl+C to stop")
@@ -275,7 +279,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description="Two bots that trade with each other, for a price that walks at random")
     parser.add_argument("symbol", nargs="?", default="SPY", help="created if it does not exist (default: %(default)s)")
-    parser.add_argument("--center", type=int, default=100, help="the price it stays around (default: %(default)s)")
+    parser.add_argument("--center", type=int, default=10000, help="the price it stays around (default: %(default)s)")
     parser.add_argument("--volatility", type=float, default=1, help="typical change in a minute, in percent (default: %(default)s)")
     parser.add_argument("--rate", type=float, default=100, help="typical trades per second (default: %(default)s)")
     parser.add_argument("--server", default="http://localhost:8080", help="(default: %(default)s)")
