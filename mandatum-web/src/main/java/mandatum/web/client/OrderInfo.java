@@ -29,6 +29,11 @@ public record OrderInfo(long orderId, String symbol, String side, long price, lo
             events.reversed());
     }
 
+    // Reduced while open; canceled once closed
+    public long unfilled() {
+        return qty - filled - remaining;
+    }
+
     public boolean isOpen() {
         return status.equals("OPEN");
     }

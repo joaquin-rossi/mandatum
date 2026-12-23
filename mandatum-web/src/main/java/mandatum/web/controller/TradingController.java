@@ -36,23 +36,27 @@ public class TradingController {
     // What the order form is filled with after submitting
     public record OrderInput(String symbol, String side, Long price, Long qty) implements Serializable {}
 
+    private static final int MAX_ACTIVITY = 500;
+
     private final MarketData market;
     private final MandatumClient client;
 
     // Also shown when the exchange is down, to say so
     @GetMapping
-    String trading(@AuthenticationPrincipal WebUser user, Model model) {
+    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "20") int activityLimit, Model model) {
+        int limit = Math.clamp(activityLimit, 1, MAX_ACTIVITY);
         List<OpenOrder> openOrders = List.of();
         List<TraderEventLine> activity = List.of();
         String unavailable = null;
         try {
             openOrders = client.openOrders(user.getToken());
-            activity = client.activity(user.getToken());
+            activity = client.activity(user.getToken(), limit);
         } catch (MandatumClient.RequestFailedException e) {
             unavailable = e.getMessage();
         }
         model.addAttribute("openOrders", openOrders);
         model.addAttribute("activity", activity);
+        model.addAttribute("moreActivity", activity.size() == limit && limit < MAX_ACTIVITY ? Math.min(limit * 5, MAX_ACTIVITY) : null);
         model.addAttribute("unavailable", unavailable);
         model.addAttribute("symbols", market.symbols());
         return "trading";

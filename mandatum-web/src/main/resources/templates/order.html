@@ -14,7 +14,8 @@
         <div class="order-head">
             <div>
                 <strong th:text="${@fmt.status(details.status, details.filled)}">Open</strong>
-                <span class="muted" th:text="${@fmt.number(details.filled)} + ' of ' + ${@fmt.number(details.qty)} + ' filled'">3 of 10 filled</span>
+                <span class="muted" th:text="${@fmt.number(details.filled)} + ' of ' + ${@fmt.number(details.qty)} + ' filled'
+                    + (${details.unfilled > 0} ? ' · ' + ${@fmt.number(details.unfilled)} + (${details.open} ? ' reduced' : ' canceled') : '')">3 of 10 filled</span>
             </div>
             <div class="order-actions" th:if="${details.open}">
                 <form th:if="${details.remaining > 1}" th:action="@{/trading/orders/{id}/reduce(id=${details.orderId})}" method="post" class="row-form">
@@ -33,7 +34,8 @@
             <div><dt>Side</dt><dd th:text="${@fmt.side(details.side)}" th:classappend="${details.side == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Limit price</dt><dd th:text="${@fmt.number(details.price)}"></dd></div>
             <div><dt>Quantity</dt><dd th:text="${@fmt.number(details.qty)}"></dd></div>
-            <div><dt>Remaining</dt><dd th:text="${@fmt.number(details.remaining)}"></dd></div>
+            <div th:if="${details.open or details.status != 'CANCELED'}"><dt>Remaining</dt><dd th:text="${@fmt.number(details.remaining)}"></dd></div>
+            <div th:unless="${details.open or details.status != 'CANCELED'}"><dt>Canceled</dt><dd th:text="${@fmt.number(details.unfilled)}"></dd></div>
             <div><dt>Average price</dt><dd th:text="${details.averagePrice != null} ? ${@fmt.decimal(details.averagePrice)} : '–'"></dd></div>
         </dl>
     </section>
@@ -45,8 +47,8 @@
             <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
             <tbody>
             <tr th:each="e : ${details.events}">
-                <td th:text="${@fmt.dateTime(e.time)}"></td>
-                <td th:text="${@fmt.event(e.type)}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
+                <td th:text="${@fmt.when(e.time)}" th:title="${@fmt.dateTime(e.time)}"></td>
+                <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
                 <td><span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
                     th:href="@{/market/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>

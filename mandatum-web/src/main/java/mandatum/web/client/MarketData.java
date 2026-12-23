@@ -8,7 +8,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -36,14 +38,23 @@ public class MarketData {
     private final MandatumClient server;
     private final HttpClient client = HttpClient.newHttpClient();
     private final Map<String, SymbolBook> books = new ConcurrentSkipListMap<>();
+    // Streams not connected; until one connects, what it brings is missing or old
+    private final Set<String> down = ConcurrentHashMap.newKeySet();
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
-        SseStream.follow(client, properties.resolve("/exchange/events"), this::authorization, () -> {}, (type, data) -> {
+        var uri = properties.resolve("/exchange/events");
+        down.add(uri.toString());
+        SseStream.follow(client, uri, this::authorization, () -> down.remove(uri.toString()), () -> down.add(uri.toString()), (type, data) -> {
             if (type.equals("SymbolCreated")) {
                 follow(mapper.readTree(data).get("symbol").asString());
             }
         });
+    }
+
+    // Null when the market data is up to date
+    public String unavailable() {
+        return down.isEmpty() ? null : "No market data from the exchange";
     }
 
     public List<String> symbols() {
@@ -63,7 +74,11 @@ public class MarketData {
         if (books.putIfAbsent(symbol, book) != null) return;
 
         var uri = properties.resolve("/symbols/" + symbol + "/events?types=LevelUpdated,Trade");
-        SseStream.follow(client, uri, this::authorization, () -> load(book), (type, data) -> {
+        down.add(uri.toString());
+        SseStream.follow(client, uri, this::authorization, () -> {
+            load(book);
+            down.remove(uri.toString());
+        }, () -> down.add(uri.toString()), (type, data) -> {
             var event = mapper.readTree(data);
             switch (type) {
                 case "LevelUpdated" -> book.level(event.get("side").asString(), event.get("price").asLong(), event.get("qty").asLong());

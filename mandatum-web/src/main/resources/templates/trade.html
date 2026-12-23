@@ -10,11 +10,9 @@
     </div>
 
     <section class="panel">
-        <h2>Details</h2>
         <dl class="facts">
-            <div><dt>Symbol</dt><dd><a th:href="@{/market/{s}(s=${trade.symbol})}" th:text="${trade.symbol}"></a></dd></div>
             <div><dt>Time</dt><dd th:text="${@fmt.dateTime(trade.time)}"></dd></div>
-            <div><dt>Price</dt><dd th:text="${@fmt.number(trade.fill.price)}"></dd></div>
+            <div><dt>Price</dt><dd th:text="${@fmt.number(trade.fill.price)}" th:classappend="${trade.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Quantity</dt><dd th:text="${@fmt.number(trade.fill.qty)}"></dd></div>
             <div><dt>Aggressor</dt><dd th:text="${trade.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${trade.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div th:if="${user.trader}"><dt>Your orders</dt>

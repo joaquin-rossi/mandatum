@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
@@ -18,6 +19,11 @@ public class Format {
 
     public static String time(Instant time) {
         return TIME.format(time);
+    }
+
+    // Today's without the date
+    public static String when(Instant time) {
+        return LocalDate.ofInstant(time, ZoneId.systemDefault()).equals(LocalDate.now()) ? TIME.format(time) : DATE_TIME.format(time);
     }
 
     public static String dateTime(Instant time) {

@@ -51,13 +51,13 @@ nav a.active { color: var(--text); text-decoration: underline; text-decoration-c
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .columns .panel { margin-bottom: 0; }
+.column { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .book { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 800px) { .columns { grid-template-columns: minmax(0, 1fr); } }
 
 /* Fixed layout: columns keep their width when the values change */
 table.data { width: 100%; border-collapse: collapse; table-layout: fixed; }
-table.data .actions { padding-left: 24px; }
-table.data .actions + .actions { padding-left: 8px; text-align: right; }
+table.data .actions { text-align: right; }
 .activity .date { width: 170px; }
 .activity .time { width: 100px; }
 .activity .event { width: 160px; }
@@ -132,6 +132,8 @@ td form { margin: 0; }
 .facts dt { font-size: 12px; color: var(--muted); }
 .facts dd { margin: 2px 0 0; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .own-order { margin-right: 8px; }
+.more { display: inline-block; margin-top: 12px; }
+.error-detail { margin: 0 0 16px; }
 .order-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid #eef0f2; }
 .order-head strong { display: block; font-size: 15px; font-weight: 600; }
 .order-actions { display: flex; gap: 6px; }
@@ -159,7 +161,7 @@ td form { margin: 0; }
 .depth { position: relative; height: 200px; }
 .depth-plot { position: relative; height: 172px; }
 .depth svg { display: block; width: 100%; height: 100%; }
-.depth-empty { height: 172px; display: flex; align-items: center; justify-content: center; }
+.depth-empty { height: 172px; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--border); }
 .depth-max { position: absolute; top: 0; left: 4px; font-size: 11px; }
 .depth-note { position: absolute; top: 0; right: 4px; font-size: 11px; }
 .depth-prices { position: relative; height: 28px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -232,12 +234,25 @@ td form { margin: 0; }
     /* Each open order is a block: its values with their names, then the actions */
     .orders, .orders tbody { display: block; }
     .orders colgroup, .orders thead { display: none; }
-    .orders tr { display: grid; grid-template-columns: repeat(6, 1fr); padding: 8px 0; border-bottom: 1px solid #eef0f2; }
+    /* Each open order in two lines: "#2 SPY Buy", then "25 @ 498"; Cancel beside them */
+    .orders tr { position: relative; display: flex; flex-wrap: wrap; column-gap: 6px; padding: 6px 84px 6px 0; border-bottom: 1px solid #eef0f2; }
+    .orders tr::before { content: ""; flex-basis: 100%; order: 1; }
     .orders tbody tr:last-child { border-bottom: 0; }
-    .orders tbody td { grid-column: span 2; border: 0; padding: 4px; text-align: left !important; }
-    .orders tbody td[data-label="Price"], .orders tbody td[data-label="Remaining"] { grid-column: span 3; }
-    .orders tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }
-    .orders tbody td.actions { grid-column: span 4; padding: 4px; }
-    .orders tbody td.actions + td.actions { grid-column: span 2; padding: 4px; text-align: right !important; }
-    .orders tbody td.empty { grid-column: 1 / -1; text-align: center !important; }
+    .orders tbody td { border: 0; padding: 0; text-align: left !important; }
+    .orders tbody td[data-label="Remaining"] { order: 2; }
+    .orders tbody td[data-label="Price"] { order: 3; }
+    .orders tbody td[data-label="Price"]::before { content: "@ "; color: var(--muted); }
+    .orders tbody td.actions { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+    .orders tbody td.empty { flex-basis: 100%; text-align: center !important; padding: 16px 8px; }
+
+    /* Each symbol is a block: its name, then its prices with their names */
+    .market, .market tbody { display: block; }
+    .market thead { display: none; }
+    .market tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0; border-bottom: 1px solid #eef0f2; }
+    .market tbody tr:last-child { border-bottom: 0; }
+    .market tbody td { border: 0; padding: 2px 4px; text-align: left !important; }
+    .market tbody td.symbol, .market tbody td.empty { grid-column: 1 / -1; font-weight: 600; }
+    .market tbody td.empty { font-weight: 400; text-align: center !important; }
+
+    .market tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }
 }

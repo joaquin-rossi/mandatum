@@ -10,7 +10,7 @@
     <div th:replace="~{fragments/layout :: messages}"></div>
 
     <section class="panel" data-live="market">
-        <table class="data">
+        <table class="data market">
             <thead>
             <tr>
                 <th>Symbol</th>
@@ -24,12 +24,12 @@
             </thead>
             <tbody>
             <tr th:each="s : ${summaries}" th:data-key="${s.symbol}">
-                <td><a th:href="@{/market/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a></td>
+                <td class="symbol"><a th:href="@{/market/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestBid?.qty)}"></td>
-                <td class="num" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.number(s.bestBid?.price)}"></td>
-                <td class="num" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
+                <td class="num" data-label="Bid" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.number(s.bestBid?.price)}"></td>
+                <td class="num" data-label="Ask" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestAsk?.qty)}"></td>
-                <td class="num"><a th:if="${s.lastTrade}" th:href="@{/market/{s}/trades/{id}(s=${s.symbol},id=${s.lastTrade.id})}" th:title="'Trade #' + ${s.lastTrade.id}" th:text="${@fmt.number(s.lastTrade.price)}"></a><th:block th:unless="${s.lastTrade}">–</th:block></td>
+                <td class="num" data-label="Last" th:classappend="${s.lastTrade} ? (${s.lastTrade.aggressorSide == 'BUY'} ? 'bid' : 'ask')" th:text="${@fmt.number(s.lastTrade?.price)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.lastTrade?.qty)}"></td>
             </tr>
             <tr th:if="${#lists.isEmpty(summaries)}">

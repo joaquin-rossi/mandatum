@@ -18,8 +18,9 @@ final class SseStream {
 
     private SseStream() {}
 
-    // onConnect runs each time the stream (re)connects, before its first event
-    static void follow(HttpClient client, URI uri, Supplier<String> authorization, Runnable onConnect, BiConsumer<String, String> onEvent) {
+    // onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
+    static void follow(HttpClient client, URI uri, Supplier<String> authorization, Runnable onConnect, Runnable onDisconnect,
+                       BiConsumer<String, String> onEvent) {
         Thread.ofVirtual().name("sse " + uri.getPath()).start(() -> {
             while (true) {
                 try {
@@ -40,6 +41,7 @@ final class SseStream {
                 } catch (InterruptedException e) {
                     return;
                 }
+                onDisconnect.run();
                 try {
                     Thread.sleep(RETRY);
                 } catch (InterruptedException e) {

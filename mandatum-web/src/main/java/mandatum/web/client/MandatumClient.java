@@ -115,9 +115,9 @@ public class MandatumClient {
             .orElse(List.of());
     }
 
-    public List<TraderEventLine> activity(String token) {
+    public List<TraderEventLine> activity(String token, int limit) {
         var lines = new ArrayList<TraderEventLine>();
-        for (var change : mapper.readTree(get(token, "/activity").orElseThrow())) {
+        for (var change : mapper.readTree(get(token, "/activity?limit=" + limit).orElseThrow())) {
             lines.add(TraderEventLine.of(change));
         }
         return lines;

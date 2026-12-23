@@ -9,17 +9,12 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel" th:if="${user.trader}">
-        <h2>New order</h2>
-        <form th:replace="~{fragments/layout :: order-form(${symbols}, ${book.symbol}, '/market/' + ${book.symbol})}"></form>
-    </section>
-
     <section class="panel" data-live="depth">
         <h2>Depth</h2>
         <div class="depth" th:with="c=${view.chart}">
             <div th:if="${c.empty}" class="depth-empty empty">No orders on the book</div>
             <th:block th:unless="${c.empty}">
-                <span class="depth-max muted" th:text="${@fmt.number(c.maxDepth)}">10</span>
+                <span class="depth-max muted" th:text="'Cumulative qty ' + ${@fmt.number(c.maxDepth)}">Cumulative qty 10</span>
                 <span th:if="${c.trimmed}" class="depth-note muted">Levels far from the mid not shown</span>
                 <div class="depth-plot">
                     <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img"
@@ -78,22 +73,29 @@
             </div>
         </section>
 
-        <section class="panel" data-live="trades">
-            <h2>Recent trades</h2>
-            <table class="data">
-                <thead><tr><th>Trade</th><th>Time</th><th class="num">Price</th><th class="num">Qty</th><th class="wide">Aggressor</th></tr></thead>
-                <tbody>
-                <tr th:each="t : ${book.trades}" th:data-key="${t.id}">
-                    <td><a th:href="@{/market/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
-                    <td th:text="${@fmt.time(t.time)}"></td>
-                    <td class="num" th:text="${@fmt.number(t.price)}" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
-                    <td class="num" th:text="${@fmt.number(t.qty)}"></td>
-                    <td class="wide" th:text="${t.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
-                </tr>
-                <tr th:if="${#lists.isEmpty(book.trades)}"><td colspan="5" class="empty">No trades</td></tr>
-                </tbody>
-            </table>
-        </section>
+        <div class="column">
+            <section class="panel" th:if="${user.trader}">
+                <h2>New order</h2>
+                <form th:replace="~{fragments/layout :: order-form(${symbols}, ${book.symbol}, '/market/' + ${book.symbol})}"></form>
+            </section>
+
+            <section class="panel" data-live="trades">
+                <h2>Recent trades</h2>
+                <table class="data">
+                    <thead><tr><th>Trade</th><th>Time</th><th class="num">Price</th><th class="num">Qty</th><th class="wide">Aggressor</th></tr></thead>
+                    <tbody>
+                    <tr th:each="t : ${book.trades}" th:data-key="${t.id}">
+                        <td><a th:href="@{/market/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
+                        <td th:text="${@fmt.time(t.time)}"></td>
+                        <td class="num" th:text="${@fmt.number(t.price)}" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
+                        <td class="num" th:text="${@fmt.number(t.qty)}"></td>
+                        <td class="wide" th:text="${t.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(book.trades)}"><td colspan="5" class="empty">No trades</td></tr>
+                    </tbody>
+                </table>
+            </section>
+        </div>
     </div>
 </main>
 </body>
