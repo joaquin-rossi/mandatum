@@ -22,7 +22,7 @@ import lombok.RequiredArgsConstructor;
 @Controller
 @RequiredArgsConstructor
 public class MarketController {
-    private static final int SYMBOLS_PAGE = 50;
+    private static final int SYMBOLS_PAGE = 20;
 
     private final MarketData market;
 
