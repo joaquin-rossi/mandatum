@@ -53,14 +53,19 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
 
     // Cumulative depth as SVG paths in a 1000 x 200 box; prices grow to the right
     public record DepthChart(boolean empty, String bidArea, String bidLine, String askArea, String askLine,
-                             double spreadX, double spreadWidth, double midPercent, String lowPrice, String highPrice, long maxDepth, boolean trimmed) {
+                             double spreadX, double spreadWidth, List<Step> steps, List<Tick> ticks, long maxDepth, boolean trimmed) {
+        // A level's part of the chart, from its price to the next level's. All in percentages of the chart;
+        // right: whether the price is on its right half
+        public record Step(String side, long price, long qty, long total, double left, double width, double height, boolean right) {}
+        public record Tick(String price, double left) {}
+
         static final double WIDTH = 1000, HEIGHT = 200;
         // As a fraction of the mid price, and at least this many ticks for low prices
         static final double MAX_RANGE = 0.1, MIN_TICKS = 5;
 
         static DepthChart of(List<Row> bids, List<Row> asks) {
             if (bids.isEmpty() && asks.isEmpty()) {
-                return new DepthChart(true, "", "", "", "", 0, 0, 50, "", "", 0, false);
+                return new DepthChart(true, "", "", "", "", 0, 0, List.of(), List.of(), 0, false);
             }
             // Centered on the mid price and wide enough for every level, but no further than MAX_RANGE:
             // otherwise a single order far away would flatten the rest
@@ -88,10 +93,47 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
                 spreadX = scale.x(bids.getFirst().price());
                 spreadWidth = scale.x(asks.getFirst().price()) - spreadX;
             }
-            // Under the middle of the spread, but away from the labels at both ends
-            var midPercent = Math.clamp((spreadX + spreadWidth / 2) * 100 / WIDTH, 20, 80);
-            return new DepthChart(false, bid.area, bid.line, ask.area, ask.line, spreadX, spreadWidth, midPercent,
-                Format.number(low), Format.number(high), maxDepth, trimmed);
+            var hover = new ArrayList<Step>();
+            addSteps(hover, "bid", bids, scale, low);
+            addSteps(hover, "ask", asks, scale, high);
+            return new DepthChart(false, bid.area, bid.line, ask.area, ask.line, spreadX, spreadWidth,
+                hover, ticks(scale), maxDepth, trimmed);
+        }
+
+        private static void addSteps(List<Step> steps, String side, List<Row> rows, Scale scale, long end) {
+            for (int i = 0; i < rows.size(); i++) {
+                var r = rows.get(i);
+                double x = scale.x(r.price()), next = scale.x(i + 1 < rows.size() ? rows.get(i + 1).price() : end);
+                steps.add(new Step(side, r.price(), r.qty(), r.total(), percent(Math.min(x, next), WIDTH), percent(Math.abs(next - x), WIDTH),
+                    percent(HEIGHT - scale.y(r.total()), HEIGHT), x > WIDTH / 2));
+            }
+        }
+
+        private static double percent(double value, double of) {
+            return Math.round(value * 10_000 / of) / 100.0;
+        }
+
+        // Round prices, as many as fit with their length
+        private static List<Tick> ticks(Scale scale) {
+            int length = Format.number(scale.high).length();
+            int max = length <= 7 ? 10 : length <= 11 ? 6 : 2;
+            var ticks = new ArrayList<Tick>();
+            double step = roundStep((double) (scale.high - scale.low) / max);
+            for (double price = Math.ceil(scale.low / step) * step; price <= scale.high; price += step) {
+                var left = percent(scale.x((long) price), WIDTH);
+                // Those at the ends would be cut
+                if (left >= 4 && left <= 96) ticks.add(new Tick(Format.number((long) price), left));
+            }
+            return ticks;
+        }
+
+        // The first of 1, 2, 5, 10, 20, 50... that is not less
+        private static double roundStep(double atLeast) {
+            for (double power = 1; ; power *= 10) {
+                for (int factor : new int[] {1, 2, 5}) {
+                    if (factor * power >= atLeast) return factor * power;
+                }
+            }
         }
 
         private record Scale(long low, long high, long maxDepth) {

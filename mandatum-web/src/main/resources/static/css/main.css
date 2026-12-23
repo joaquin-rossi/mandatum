@@ -172,12 +172,36 @@ td form { margin: 0; }
 
 /* Depth chart: fixed height whether or not there are orders */
 .depth { position: relative; height: 200px; }
-.depth svg { display: block; width: 100%; height: 172px; }
+.depth-plot { position: relative; height: 172px; }
+.depth svg { display: block; width: 100%; height: 100%; }
 .depth-empty { height: 172px; display: flex; align-items: center; justify-content: center; }
 .depth-max { position: absolute; top: 0; left: 4px; font-size: 11px; }
 .depth-note { position: absolute; top: 0; right: 4px; font-size: 11px; }
-.depth-labels { position: relative; display: flex; justify-content: space-between; height: 28px; align-items: end; font-size: 12px; font-variant-numeric: tabular-nums; }
-.depth-mid { position: absolute; transform: translateX(-50%); }
+.depth-prices { position: relative; height: 28px; font-size: 12px; font-variant-numeric: tabular-nums; }
+/* Centered on its price, but moved as needed to not be cut at the ends */
+.depth-prices span { --half: calc(var(--length) * .5ch); position: absolute; bottom: 0; left: clamp(var(--half), var(--x), 100% - var(--half));
+                     transform: translateX(-50%); white-space: nowrap; }
+.depth-grid { stroke: var(--bg); vector-effect: non-scaling-stroke; }
+
+/* The level under the pointer: its step, a line at its price up to its depth, and its values beside the line */
+.depth-step { --color: var(--bid); position: absolute; top: 0; bottom: 0; }
+.depth-step-ask { --color: var(--ask); }
+.depth-step::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--depth); background: var(--color); opacity: .18; }
+.depth-step::after { content: ""; position: absolute; bottom: 0; height: var(--depth); border-left: 2px solid var(--color); }
+.depth-step-bid::after { right: 0; }
+.depth-step-ask::after { left: 0; }
+.depth-step::before, .depth-step::after, .depth-tip { visibility: hidden; pointer-events: none; }
+.depth-step:hover::before, .depth-step:hover::after, .depth-step:hover .depth-tip { visibility: visible; }
+.depth-tip { position: absolute; top: 0; z-index: 2; margin: 0 8px; padding: 8px 10px; display: grid; grid-template-columns: auto auto; gap: 2px 12px;
+             background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+             font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.depth-tip dt { color: var(--muted); }
+.depth-tip dd { margin: 0; text-align: right; font-weight: 600; }
+/* Towards the middle of the chart, so it is never cut */
+.depth-step-bid .depth-tip { left: 100%; }
+.depth-step-bid.depth-step-right .depth-tip { left: auto; right: 0; }
+.depth-step-ask .depth-tip { left: 0; }
+.depth-step-ask.depth-step-right .depth-tip { left: auto; right: 100%; }
 .depth-bid-area { fill: rgba(26, 127, 55, .14); }
 .depth-ask-area { fill: rgba(196, 48, 43, .14); }
 .depth-bid-line, .depth-ask-line { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
@@ -204,6 +228,9 @@ td form { margin: 0; }
     .level .total { display: none; }
     .bids { --columns: minmax(0, 1fr) minmax(0, .75fr); }
     .asks { --columns: minmax(0, .75fr) minmax(0, 1fr); }
+
+    /* Half of the prices fit */
+    .depth-prices span:nth-child(even) { display: none; }
 
     .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     /* An order's actions are a bar at the bottom of the screen: next to the text there is no room */

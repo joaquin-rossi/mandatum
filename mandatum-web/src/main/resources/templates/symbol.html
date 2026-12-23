@@ -22,19 +22,31 @@
             <th:block th:unless="${c.empty}">
                 <span class="depth-max muted" th:text="${@fmt.number(c.maxDepth)}">10</span>
                 <span th:if="${c.trimmed}" class="depth-note muted">Levels far from the mid not shown</span>
-                <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img"
-                     th:attr="aria-label='Cumulative depth, spread ' + (${view.spread} ?: 'n/a')">
-                    <rect class="depth-spread" y="0" height="200" th:attr="x=${c.spreadX},width=${c.spreadWidth}"/>
-                    <path class="depth-bid-area" th:attr="d=${c.bidArea}"/>
-                    <path class="depth-ask-area" th:attr="d=${c.askArea}"/>
-                    <path class="depth-bid-line" th:attr="d=${c.bidLine}"/>
-                    <path class="depth-ask-line" th:attr="d=${c.askLine}"/>
-                    <line class="depth-axis" x1="0" y1="200" x2="1000" y2="200"/>
-                </svg>
-                <div class="depth-labels muted">
-                    <span th:text="${c.lowPrice}">90</span>
-                    <span class="depth-mid" th:style="'left:' + ${c.midPercent} + '%'" th:text="${view.mid} ? 'Mid ' + ${view.mid} : ''"></span>
-                    <span th:text="${c.highPrice}">110</span>
+                <div class="depth-plot">
+                    <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img"
+                         th:attr="aria-label='Cumulative depth, spread ' + (${view.spread} ?: 'n/a')">
+                        <rect class="depth-spread" y="0" height="200" th:attr="x=${c.spreadX},width=${c.spreadWidth}"/>
+                        <line th:each="t : ${c.ticks}" class="depth-grid" y1="0" y2="200" th:attr="x1=${t.left * 10},x2=${t.left * 10}"/>
+                        <path class="depth-bid-area" th:attr="d=${c.bidArea}"/>
+                        <path class="depth-ask-area" th:attr="d=${c.askArea}"/>
+                        <path class="depth-bid-line" th:attr="d=${c.bidLine}"/>
+                        <path class="depth-ask-line" th:attr="d=${c.askLine}"/>
+                        <line class="depth-axis" x1="0" y1="200" x2="1000" y2="200"/>
+                    </svg>
+                    <!-- Hovering a step shows its level. The same values are in the order book below -->
+                    <div aria-hidden="true">
+                        <div th:each="p : ${c.steps}" class="depth-step" th:classappend="'depth-step-' + ${p.side} + (${p.right} ? ' depth-step-right' : '')"
+                             th:data-key="${p.side} + ${p.price}" th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--depth:' + ${p.height} + '%'">
+                            <dl class="depth-tip">
+                                <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.number(p.price)}"></dd>
+                                <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
+                                <dt>Total</dt><dd th:text="${@fmt.number(p.total)}"></dd>
+                            </dl>
+                        </div>
+                    </div>
+                </div>
+                <div class="depth-prices muted" aria-hidden="true">
+                    <span th:each="t : ${c.ticks}" th:style="'--x:' + ${t.left} + '%;--length:' + ${#strings.length(t.price)}" th:text="${t.price}">100</span>
                 </div>
             </th:block>
         </div>
