@@ -10,6 +10,7 @@ them or just to trade.
 Ctrl+C stops them. Their orders stay on the book, and the next run goes on from the last price.
 """
 import argparse
+import http.client
 import json
 import math
 import random
@@ -21,6 +22,7 @@ from base64 import b64encode
 ORDERS = 40  # each bot has about this many on the book
 CHANGES_PER_TRADE = 1.5  # orders each bot adds, reduces or cancels for each trade
 TRADES_PER_ORDER = 2  # on average, as an order may take several of the other bot's
+MAX_WAIT = 10  # seconds between attempts when the server does not answer
 PULL = 0.01  # part of the way back to the center covered in a minute
 
 
@@ -30,16 +32,28 @@ class Client:
         self.headers = {"Authorization": "Basic " + b64encode(f"{user}:{user}".encode()).decode(), "Content-Type": "application/json"}
 
     def send(self, method, path, body=None, ignore=()):
+        """Waits for the server as long as it takes when it does not answer, a bit more after each attempt."""
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.server + path, data, self.headers, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=10) as response:
-                content = response.read()
+        wait = 0.5
+        while True:
+            try:
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    content = response.read()
+                if wait > 0.5:
+                    print("Connected again", flush=True)
                 return json.loads(content) if content else None
-        except urllib.error.HTTPError as e:
-            if e.code in ignore:
-                return None
-            raise SystemExit(f"{method} {path}: {e.code} {e.read().decode()}")
+            except urllib.error.HTTPError as e:
+                if e.code in ignore:
+                    return None
+                if e.code < 500:
+                    raise SystemExit(f"{method} {path}: {e.code} {e.read().decode()}")
+                error = e
+            except (OSError, http.client.HTTPException) as e:
+                error = getattr(e, "reason", e)
+            print(f"{error}. Trying again in {wait:g} s", flush=True)
+            time.sleep(wait)
+            wait = min(wait * 2, MAX_WAIT)
 
 
 class Bot:
@@ -205,8 +219,6 @@ def main():
         run(parser.parse_args())
     except KeyboardInterrupt:
         print()
-    except urllib.error.URLError as e:
-        raise SystemExit(f"The server does not answer: {e.reason}")
 
 
 if __name__ == "__main__":
