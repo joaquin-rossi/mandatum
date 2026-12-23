@@ -30,7 +30,7 @@
                 <td class="num" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.number(s.bestBid?.price)}"></td>
                 <td class="num" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestAsk?.qty)}"></td>
-                <td class="num"><a th:if="${s.lastTrade}" th:href="@{/trades/{id}(id=${s.lastTrade.id})}" th:title="'Trade #' + ${s.lastTrade.id}" th:text="${@fmt.number(s.lastTrade.price)}"></a><th:block th:unless="${s.lastTrade}">–</th:block></td>
+                <td class="num"><a th:if="${s.lastTrade}" th:href="@{/symbols/{s}/trades/{id}(s=${s.symbol},id=${s.lastTrade.id})}" th:title="'Trade #' + ${s.lastTrade.id}" th:text="${@fmt.number(s.lastTrade.price)}"></a><th:block th:unless="${s.lastTrade}">–</th:block></td>
                 <td class="num wide" th:text="${@fmt.number(s.lastTrade?.qty)}"></td>
             </tr>
             <tr th:if="${#lists.isEmpty(summaries)}">

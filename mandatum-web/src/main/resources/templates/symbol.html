@@ -85,7 +85,7 @@
                 <thead><tr><th>Trade</th><th>Time</th><th class="num">Price</th><th class="num">Qty</th><th class="wide">Aggressor</th></tr></thead>
                 <tbody>
                 <tr th:each="t : ${book.trades}" th:data-key="${t.id}">
-                    <td><a th:href="@{/trades/{id}(id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
+                    <td><a th:href="@{/symbols/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
                     <td th:text="${@fmt.time(t.time)}"></td>
                     <td class="num" th:text="${@fmt.number(t.price)}" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
                     <td class="num" th:text="${@fmt.number(t.qty)}"></td>

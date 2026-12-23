@@ -32,10 +32,10 @@
 <!-- Floating over the page, so showing them does not move the layout -->
 <div th:fragment="messages" class="toasts" role="status" aria-live="polite">
     <div th:if="${notice}" class="toast" th:classappend="${notice.error} ? 'toast-error' : 'toast-ok'"><span th:text="${notice.before}"></span><a
-        th:href="@{/orders/{id}(id=${notice.orderId})}" th:text="'Order #' + ${notice.orderId}"></a><span th:text="${notice.after}"></span></div>
+        th:href="@{/trading/orders/{id}(id=${notice.orderId})}" th:text="'Order #' + ${notice.orderId}"></a><span th:text="${notice.after}"></span></div>
     <div th:if="${notice != null and !notice.selfTrades.isEmpty()}" class="toast toast-warning" th:with="ids=${notice.selfTrades}">To avoid trading with yourself, <th:block
         th:text="${ids.size() == 1} ? 'this order of yours was canceled: ' : ${ids.size()} + ' orders of yours were canceled: '"></th:block><th:block
-        th:each="id,i : ${ids}" th:if="${i.index < 5}"><a th:href="@{/orders/{id}(id=${id})}" th:text="'Order #' + ${id}"></a><th:block
+        th:each="id,i : ${ids}" th:if="${i.index < 5}"><a th:href="@{/trading/orders/{id}(id=${id})}" th:text="'Order #' + ${id}"></a><th:block
         th:text="${i.last} ? '' : ', '"></th:block></th:block><th:block th:if="${ids.size() > 5}" th:text="${ids.size() - 5} + ' more'"></th:block></div>
     <div th:if="${message}" class="toast toast-ok" th:text="${message}"></div>
     <div th:if="${error}" class="toast toast-error" th:text="${error}"></div>

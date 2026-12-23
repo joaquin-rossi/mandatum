@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Order #' + ${details.orderId})}"></head>
 <body>
 <header th:replace="~{fragments/layout :: header('trading')}"></header>
-<main class="page" th:with="self='/orders/' + ${details.orderId}">
+<main class="page" th:with="self='/trading/orders/' + ${details.orderId}">
     <div class="page-title">
         <h1><a th:href="@{/trading}" class="crumb">Trading</a> / <span th:text="'Order #' + ${details.orderId}">Order #1</span></h1>
         <div th:replace="~{fragments/layout :: refresh(@{${self}})}"></div>
@@ -49,7 +49,7 @@
                 <td th:text="${@fmt.dateTime(e.time)}"></td>
                 <td th:text="${@fmt.event(e.type)}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
                 <td><span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
-                    th:href="@{/trades/{id}(id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+                    th:href="@{/symbols/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>
             </tbody>
         </table>

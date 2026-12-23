@@ -22,7 +22,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/login", "/css/**", "/js/**", "/error").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
-                .requestMatchers("/trading/**", "/orders/**").hasRole("TRADER")
+                .requestMatchers("/trading/**").hasRole("TRADER")
                 .anyRequest().authenticated())
             .formLogin(form -> form
                 .loginPage("/login")

@@ -19,7 +19,7 @@
             <div><dt>Aggressor</dt><dd th:text="${trade.aggressorSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${trade.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div th:if="${user.trader}"><dt>Your orders</dt>
                 <dd><span th:if="${#lists.isEmpty(trade.orderIds)}">–</span>
-                    <a th:each="id : ${trade.orderIds}" class="own-order" th:href="@{/orders/{id}(id=${id})}" th:text="'Order #' + ${id}"></a></dd></div>
+                    <a th:each="id : ${trade.orderIds}" class="own-order" th:href="@{/trading/orders/{id}(id=${id})}" th:text="'Order #' + ${id}"></a></dd></div>
         </dl>
     </section>
 </main>

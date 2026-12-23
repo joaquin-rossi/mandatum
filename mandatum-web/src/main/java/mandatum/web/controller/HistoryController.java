@@ -18,16 +18,17 @@ import lombok.RequiredArgsConstructor;
 public class HistoryController {
     private final MandatumClient server;
 
-    @GetMapping("/orders/{orderId}")
+    @GetMapping("/trading/orders/{orderId}")
     String order(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, Model model) {
         // Not "order", which is what the order form is filled with
         model.addAttribute("details", server.order(user.getToken(), orderId).orElseThrow(HistoryController::notFound));
         return "order";
     }
 
-    @GetMapping("/trades/{tradeId}")
-    String trade(@AuthenticationPrincipal WebUser user, @PathVariable long tradeId, Model model) {
-        model.addAttribute("trade", server.trade(user.getToken(), tradeId).orElseThrow(HistoryController::notFound));
+    @GetMapping("/symbols/{symbol}/trades/{tradeId}")
+    String trade(@AuthenticationPrincipal WebUser user, @PathVariable String symbol, @PathVariable long tradeId, Model model) {
+        var trade = server.trade(user.getToken(), tradeId).filter(t -> t.symbol().equals(symbol)).orElseThrow(HistoryController::notFound);
+        model.addAttribute("trade", trade);
         return "trade";
     }
 

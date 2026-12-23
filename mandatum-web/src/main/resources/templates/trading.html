@@ -41,7 +41,7 @@
             </thead>
             <tbody>
             <tr th:each="o : ${openOrders}" th:data-key="${o.orderId}">
-                <td data-label="Order"><a th:href="@{/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
+                <td data-label="Order"><a th:href="@{/trading/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
                 <td data-label="Symbol"><a th:href="@{/symbols/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a></td>
                 <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
                 <td class="num" data-label="Price" th:text="${@fmt.number(o.price)}"></td>
@@ -73,9 +73,9 @@
             <tr th:each="e : ${activity}">
                 <td th:text="${@fmt.dateTime(e.time)}"></td>
                 <td th:text="${@fmt.event(e.type)}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
-                <td><a th:href="@{/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
+                <td><a th:href="@{/trading/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
                     th:href="@{/symbols/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
-                    th:href="@{/trades/{id}(id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+                    th:href="@{/symbols/{s}/trades/{id}(s=${e.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>
             <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>
             </tbody>
