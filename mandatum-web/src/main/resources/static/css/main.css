@@ -300,7 +300,12 @@ p.empty { margin: 0; }
 
 @media (max-width: 640px) {
     .topbar-inner, .page { padding-left: 12px; padding-right: 12px; }
-    .topbar-inner { gap: 12px; }
+    .topbar-inner { gap: 12px; height: 56px; }
+    /* What can be pressed is as high as the bar */
+    .topbar nav { align-self: stretch; margin: 0 -12px; }
+    .topbar nav a { display: flex; align-items: center; padding: 0 12px; }
+    .account { gap: 0; }
+    .account button { height: 56px; margin-right: -12px; padding: 0 12px; }
     /* Market goes to the same page */
     .brand { display: none; }
     .as-of-label { display: none; }
@@ -314,7 +319,7 @@ p.empty { margin: 0; }
     .toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
     .wide { display: none; }
 
-    .order-dialog { width: auto; max-width: none; margin: 104px 12px auto; }
+    .order-dialog { width: auto; max-width: none; margin: 112px 12px auto; }
 
     /* The cumulative total is already in the chart; without it large quantities fit */
     .level .total { display: none; }
