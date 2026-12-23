@@ -16,12 +16,12 @@ import lombok.RequiredArgsConstructor;
 public class MarketController {
     private final MarketData market;
 
-    @GetMapping("/")
+    @GetMapping("/market")
     String home() {
-        return "redirect:/market";
+        return "redirect:/";
     }
 
-    @GetMapping("/market")
+    @GetMapping("/")
     String market(Model model) {
         model.addAttribute("summaries", market.summaries());
         return "market";
@@ -32,7 +32,7 @@ public class MarketController {
         var book = market.book(symbol);
         if (book.isEmpty()) {
             redirect.addFlashAttribute("error", "Unknown symbol: " + symbol);
-            return "redirect:/market";
+            return "redirect:/";
         }
         model.addAttribute("book", book.get());
         model.addAttribute("view", BookView.of(book.get().depth()));
