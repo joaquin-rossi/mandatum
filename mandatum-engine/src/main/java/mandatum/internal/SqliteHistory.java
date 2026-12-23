@@ -12,6 +12,7 @@ import java.util.Optional;
 import mandatum.Candle;
 import mandatum.ExchangeHistory;
 import mandatum.OrderDetails;
+import mandatum.Position;
 import mandatum.TradeDetails;
 import mandatum.TraderEvent;
 
@@ -71,6 +72,11 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
             }
             return open;
         }, participant);
+    }
+
+    @Override
+    public List<Position> positions(String participant) {
+        return query("SELECT * FROM position WHERE participant = ? AND qty <> 0 ORDER BY symbol", PositionTable::read, participant);
     }
 
     @Override

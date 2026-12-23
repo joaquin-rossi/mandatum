@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import mandatum.Candle;
 import mandatum.ExchangeHistory;
 import mandatum.OrderDetails;
+import mandatum.Position;
 import mandatum.TradeDetails;
 import mandatum.TraderEvent;
 
@@ -24,12 +25,16 @@ class MemoryHistory implements ExchangeHistory {
     // Oldest first; guarded by the list itself
     private final Map<String, List<Long>> tradesBySymbol = new ConcurrentHashMap<>();
     private final Map<String, List<OrderDetails.Change>> eventsByParticipant = new ConcurrentHashMap<>();
+    // By participant and symbol
+    private final Map<String, Map<String, Long>> positions = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong();
 
     void add(Instant time, BookEvent event) {
         if (event instanceof BookEvent.Matched m) {
             trades.put(m.tradeId(), new TradeHistory(time, m));
             append(tradesBySymbol, m.symbol(), m.tradeId());
+            addPosition(m.buyer().participant(), m.symbol(), m.fill().qty());
+            addPosition(m.seller().participant(), m.symbol(), -m.fill().qty());
         }
         TraderEventMapper.map(event, (participant, e) -> add(time, participant, e));
     }
@@ -42,6 +47,10 @@ class MemoryHistory implements ExchangeHistory {
             history.add(change);
         }
         append(eventsByParticipant, participant, change);
+    }
+
+    private void addPosition(String participant, String symbol, long qty) {
+        positions.computeIfAbsent(participant, p -> new ConcurrentHashMap<>()).merge(symbol, qty, Long::sum);
     }
 
     private static <T> void append(Map<String, List<T>> lists, String key, T item) {
@@ -72,6 +81,15 @@ class MemoryHistory implements ExchangeHistory {
             .filter(o -> o.belongsTo(participant))
             .flatMap(o -> o.open().stream())
             .sorted(Comparator.comparingLong(TraderEvent.Open::orderId))
+            .toList();
+    }
+
+    @Override
+    public List<Position> positions(String participant) {
+        return positions.getOrDefault(participant, Map.of()).entrySet().stream()
+            .filter(p -> p.getValue() != 0)
+            .map(p -> new Position(p.getKey(), p.getValue()))
+            .sorted(Comparator.comparing(Position::symbol))
             .toList();
     }
 

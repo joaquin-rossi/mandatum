@@ -31,6 +31,7 @@ import mandatum.Candle;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
 import mandatum.Order;
+import mandatum.Position;
 import mandatum.PriceQty;
 import mandatum.Side;
 import mandatum.TraderConnection;
@@ -252,7 +253,7 @@ class SqliteJournalTest {
         }
         // What the first version wrote: only the events, without the reason of the cancels
         long lastOrderId = query("SELECT max(order_id) FROM event WHERE type = 'Submitted'");
-        execute("DROP TABLE symbol", "DROP TABLE open_order", "DROP TABLE next_id", "DROP TABLE candle",
+        execute("DROP TABLE symbol", "DROP TABLE open_order", "DROP TABLE next_id", "DROP TABLE candle", "DROP TABLE position",
             "UPDATE event SET reason = NULL WHERE type = 'Canceled'", "PRAGMA user_version = 1");
 
         try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
@@ -261,7 +262,7 @@ class SqliteJournalTest {
                 .anyMatch(c -> c.event() instanceof TraderEvent.Canceled e && e.reason() == CancelReason.REQUESTED));
             assertEquals(lastOrderId + 1, alice.submit("SPY", order(SELL, 100, 1)).orderId());
         }
-        assertEquals(3, query("PRAGMA user_version"));
+        assertEquals(4, query("PRAGMA user_version"));
     }
 
     @Test
@@ -274,12 +275,31 @@ class SqliteJournalTest {
             candles = exchange.history().candles("SPY", interval, Instant.EPOCH);
         }
         assertFalse(candles.isEmpty());
-        execute("DROP TABLE candle", "PRAGMA user_version = 2");
+        execute("DROP TABLE candle", "DROP TABLE position", "PRAGMA user_version = 2");
 
         // Once: the second time they are not added again
         for (int i = 0; i < 2; i++) {
             try (var exchange = Exchange.open(file)) {
                 assertEquals(candles, exchange.history().candles("SPY", interval, Instant.EPOCH));
+            }
+        }
+    }
+
+    @Test
+    void upgradingBuildsThePositions() throws SQLException {
+        var positions = new HashMap<String, List<Position>>();
+        try (var exchange = Exchange.open(file)) {
+            SYMBOLS.forEach(exchange.admin()::createSymbol);
+            operate(exchange, 300, 6);
+            for (var name : TRADERS) positions.put(name, exchange.history().positions(name));
+        }
+        assertFalse(positions.get("alice").isEmpty());
+        execute("DROP TABLE position", "PRAGMA user_version = 3");
+
+        // Once: the second time they are not added again
+        for (int i = 0; i < 2; i++) {
+            try (var exchange = Exchange.open(file)) {
+                for (var name : TRADERS) assertEquals(positions.get(name), exchange.history().positions(name));
             }
         }
     }

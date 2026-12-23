@@ -9,6 +9,13 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
+    <section class="panel positions" data-live="positions" data-topics="trader">
+        <h2>Net position</h2>
+        <span th:each="p : ${positions}" th:data-key="${p.symbol}"><a th:href="@{/market/{s}(s=${p.symbol})}" th:text="${p.symbol}">SPY</a>
+            <strong th:classappend="${p.qty > 0} ? 'bid' : 'ask'" th:text="${p.qty > 0 ? '+' : ''} + ${@fmt.number(p.qty)}">+120</strong></span>
+        <span th:if="${#lists.isEmpty(positions)}" class="muted">–</span>
+    </section>
+
     <!-- On narrow screens, one list at a time -->
     <div class="tabs" role="radiogroup" aria-label="List">
         <label><input type="radio" name="tab" id="tab-orders" th:checked="${!activityFirst}">Open orders <span class="count" data-live="orders-count" data-topics="trader" th:text="${@fmt.number(openCount)}">3</span></label>

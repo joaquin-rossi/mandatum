@@ -117,6 +117,24 @@ abstract class ExchangeHistoryTest {
     }
 
     @Test
+    void positionsAreWhatWasBoughtMinusWhatWasSold() {
+        alice.submit("SPY", order(SELL, 100, 10));
+        bob.submit("SPY", order(BUY, 100, 4));
+        bob.submit("SPY", order(BUY, 99, 5));
+        alice.submit("SPY", order(SELL, 99, 1));
+        alice.submit("QQQ", order(BUY, 50, 3));
+        bob.submit("QQQ", order(SELL, 50, 3));
+
+        assertEquals(List.of(new Position("QQQ", 3), new Position("SPY", -5)), history.positions("alice"));
+        assertEquals(List.of(new Position("QQQ", -3), new Position("SPY", 5)), history.positions("bob"));
+
+        alice.submit("QQQ", order(SELL, 50, 3));
+        bob.submit("QQQ", order(BUY, 50, 3));
+        assertEquals(List.of(new Position("SPY", -5)), history.positions("alice"));
+        assertEquals(List.of(), history.positions("carol"));
+    }
+
+    @Test
     void anOrderIsOnlyForItsOwner() {
         long id = alice.submit("SPY", order(SELL, 100, 10)).orderId();
         bob.cancel("SPY", id);

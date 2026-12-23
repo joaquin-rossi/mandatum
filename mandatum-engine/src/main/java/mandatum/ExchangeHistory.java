@@ -12,6 +12,9 @@ public interface ExchangeHistory {
     // The participant's orders on the books, with their remaining qty, oldest first
     List<TraderEvent.Open> openOrders(String participant);
 
+    // In each symbol where it is not zero, by name
+    List<Position> positions(String participant);
+
     // Trades are public, but only the participant's own orders are included
     Optional<TradeDetails> trade(String participant, long tradeId);
 

@@ -36,6 +36,14 @@ sealed interface BookEvent {
         MatchedOrder bookOrder,
         MatchedOrder incomingOrder
     ) implements BookEvent {
+        MatchedOrder buyer() {
+            return aggressorSide == Side.BUY ? incomingOrder : bookOrder;
+        }
+
+        MatchedOrder seller() {
+            return aggressorSide == Side.BUY ? bookOrder : incomingOrder;
+        }
+
         // As the participant can see it: only with their own orders
         TradeDetails details(Instant time, String participant) {
             var own = Stream.of(bookOrder, incomingOrder)

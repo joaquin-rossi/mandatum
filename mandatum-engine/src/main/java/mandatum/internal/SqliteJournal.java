@@ -26,7 +26,7 @@ import mandatum.ExchangeHistory;
 // books never wait for the disk, and many operations share each wait.
 // After a failed write no more operations are accepted.
 class SqliteJournal implements Journal {
-    private static final int VERSION = 3;
+    private static final int VERSION = 4;
     private static final int MAX_BATCH = 1_000;
 
     private record Item(Entry entry, Runnable then, CompletableFuture<Void> done) {}
@@ -39,6 +39,7 @@ class SqliteJournal implements Journal {
     private final PreparedStatement insert;
     private final StateTables tables;
     private final CandleTable candles;
+    private final PositionTable positions;
     private final State recovered;
     private final SqliteHistory history;
     private final LinkedBlockingQueue<Item> queue = new LinkedBlockingQueue<>();
@@ -59,6 +60,7 @@ class SqliteJournal implements Journal {
             tables = new StateTables(connection);
             recovered = tables.read(connection);
             candles = new CandleTable(connection);
+            positions = new PositionTable(connection);
             history = new SqliteHistory(connectReader());
         } catch (IOException | SQLException e) {
             closeQuietly(connection);
@@ -189,8 +191,8 @@ class SqliteJournal implements Journal {
         }
     }
 
-    // Creates what is missing. The first version had only the events, the second no candles: they are built
-    // from the events, once.
+    // Creates what is missing. The first version had only the events, the second no candles and the third no
+    // positions: they are built from the events, once.
     private static void upgrade(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
             statement.execute("BEGIN IMMEDIATE");
@@ -203,12 +205,14 @@ class SqliteJournal implements Journal {
             EventTable.create(connection);
             StateTables.create(connection);
             CandleTable.create(connection);
+            PositionTable.create(connection);
             if (version == 1) {
                 var tables = new StateTables(connection);
                 EventTable.readAll(connection, tables::apply);
                 tables.saveIds();
             }
             if (version == 1 || version == 2) EventTable.readTrades(connection, new CandleTable(connection)::apply);
+            if (version >= 1 && version <= 3) EventTable.readTrades(connection, new PositionTable(connection)::apply);
             statement.execute("PRAGMA user_version = " + VERSION);
             statement.execute("COMMIT");
         }
@@ -253,6 +257,7 @@ class SqliteJournal implements Journal {
                 EventTable.insert(insert, entry);
                 tables.apply(entry);
                 candles.apply(entry);
+                positions.apply(entry);
             }
             tables.saveIds();
             statement.execute("COMMIT");

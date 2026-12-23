@@ -20,6 +20,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
 import mandatum.web.client.OpenOrder;
+import mandatum.web.client.Position;
 import mandatum.web.view.Format;
 import mandatum.web.view.Pager;
 
@@ -39,7 +40,7 @@ public class TradingController {
     // What the order form is filled with when the order was not accepted
     public record OrderInput(String side, Long price, Long qty) implements Serializable {}
 
-    private static final int ORDERS_PAGE = 20, ACTIVITY_PAGE = 20;
+    private static final int ORDERS_PAGE = 10, ACTIVITY_PAGE = 10;
 
     private final MandatumClient client;
 
@@ -49,10 +50,12 @@ public class TradingController {
     @GetMapping
     String trading(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "1") int orders,
                    @RequestParam(defaultValue = "") List<Long> activity, Model model) {
+        List<Position> positions = List.of();
         List<OpenOrder> openOrders = List.of();
         var events = new MandatumClient.Activity(List.of(), null);
         String unavailable = null;
         try {
+            positions = client.positions(user.getToken());
             openOrders = client.openOrders(user.getToken()).stream().sorted(Comparator.comparingLong(OpenOrder::orderId).reversed()).toList();
             events = client.activity(user.getToken(), activity.isEmpty() ? null : activity.getLast(), ACTIVITY_PAGE);
         } catch (MandatumClient.RequestFailedException e) {
@@ -60,6 +63,7 @@ public class TradingController {
         }
         var page = Pager.of(openOrders, orders, ORDERS_PAGE, p -> url(p, activity));
         int shown = page.pager().page();
+        model.addAttribute("positions", positions);
         model.addAttribute("openCount", (long) openOrders.size());
         model.addAttribute("openOrders", page.items());
         model.addAttribute("ordersPager", page.pager());

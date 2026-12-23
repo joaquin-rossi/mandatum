@@ -18,6 +18,7 @@ import mandatum.Exchange;
 import mandatum.ExchangeHistory;
 import mandatum.Order;
 import mandatum.OrderDetails;
+import mandatum.Position;
 import mandatum.TradeDetails;
 import mandatum.TraderEvent;
 import mandatum.UnknownSymbolException;
@@ -41,6 +42,11 @@ public class HistoryController {
     @GetMapping("/orders")
     public List<TraderEvent.Open> openOrders(Principal principal) {
         return history.openOrders(principal.getName());
+    }
+
+    @GetMapping("/positions")
+    public List<Position> positions(Principal principal) {
+        return history.positions(principal.getName());
     }
 
     // 404 also for other participants' orders, so their existence is not revealed

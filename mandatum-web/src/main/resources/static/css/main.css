@@ -52,6 +52,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 .last strong { font-size: 16px; }
 .panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 12px; font-size: 13px; }
 .panel-head h2 { margin: 0; }
+.positions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 24px; font-variant-numeric: tabular-nums; }
+.positions h2 { margin: 0; }
 /* As high with a pager as without it */
 .list-head { align-items: center; min-height: 28px; }
 .pager { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }

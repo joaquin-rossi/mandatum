@@ -105,6 +105,10 @@ public class MandatumClient {
         return orders;
     }
 
+    public List<Position> positions(String token) {
+        return List.of(mapper.readValue(get(token, "/positions").orElseThrow(), Position[].class));
+    }
+
     public Optional<OrderInfo> order(String token, long orderId) {
         return get(token, "/orders/" + orderId).map(body -> OrderInfo.of(mapper.readTree(body)));
     }
