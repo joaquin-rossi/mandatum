@@ -22,8 +22,8 @@ import mandatum.web.client.MandatumClient;
 import mandatum.web.client.OpenOrder;
 import mandatum.web.client.Position;
 import mandatum.web.view.Format;
-import mandatum.web.view.OpenTotal;
 import mandatum.web.view.Pager;
+import mandatum.web.view.PositionRow;
 
 import lombok.RequiredArgsConstructor;
 
@@ -41,7 +41,7 @@ public class TradingController {
     // What the order form is filled with when the order was not accepted
     public record OrderInput(String side, Long price, Long qty) implements Serializable {}
 
-    private static final int ORDERS_PAGE = 10, ACTIVITY_PAGE = 10;
+    private static final int POSITIONS_PAGE = 10, ORDERS_PAGE = 10, ACTIVITY_PAGE = 10;
 
     private final MandatumClient client;
 
@@ -49,39 +49,42 @@ public class TradingController {
     // activity: where each page after the first one starts, up to the current one. So a page is always the same,
     // whatever happens afterwards, and it is known which one is before it.
     @GetMapping
-    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "1") int orders,
-                   @RequestParam(defaultValue = "") List<Long> activity, Model model) {
-        List<Position> positions = List.of();
+    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "1") int positions,
+                   @RequestParam(defaultValue = "1") int orders, @RequestParam(defaultValue = "") List<Long> activity, Model model) {
+        List<Position> held = List.of();
         List<OpenOrder> openOrders = List.of();
         var events = new MandatumClient.Activity(List.of(), null);
         String unavailable = null;
         try {
-            positions = client.positions(user.getToken());
+            held = client.positions(user.getToken());
             openOrders = client.openOrders(user.getToken()).stream().sorted(Comparator.comparingLong(OpenOrder::orderId).reversed()).toList();
             events = client.activity(user.getToken(), activity.isEmpty() ? null : activity.getLast(), ACTIVITY_PAGE);
         } catch (MandatumClient.RequestFailedException e) {
             unavailable = e.getMessage();
         }
-        var page = Pager.of(openOrders, orders, ORDERS_PAGE, p -> url(p, activity));
+        var positionsPage = Pager.of(PositionRow.of(held, openOrders), positions, POSITIONS_PAGE, p -> url(p, orders, activity));
+        int positionsShown = positionsPage.pager().page();
+        var page = Pager.of(openOrders, orders, ORDERS_PAGE, p -> url(positionsShown, p, activity));
         int shown = page.pager().page();
-        model.addAttribute("positions", positions);
-        model.addAttribute("openTotals", OpenTotal.of(openOrders));
+        model.addAttribute("positions", positionsPage.items());
+        model.addAttribute("positionsPager", positionsPage.pager());
         model.addAttribute("openCount", (long) openOrders.size());
         model.addAttribute("openOrders", page.items());
         model.addAttribute("ordersPager", page.pager());
         // Where a cancel goes back to
-        model.addAttribute("ordersUrl", url(shown, List.of()));
+        model.addAttribute("ordersUrl", url(positionsShown, shown, List.of()));
         model.addAttribute("activity", events.lines());
         model.addAttribute("activityPager", new Pager(activity.size() + 1, null,
-            activity.isEmpty() ? null : url(shown, activity.subList(0, activity.size() - 1)),
-            events.next() == null ? null : url(shown, Stream.concat(activity.stream(), Stream.of(events.next())).toList())));
+            activity.isEmpty() ? null : url(positionsShown, shown, activity.subList(0, activity.size() - 1)),
+            events.next() == null ? null : url(positionsShown, shown, Stream.concat(activity.stream(), Stream.of(events.next())).toList())));
         model.addAttribute("activityFirst", !activity.isEmpty());
         model.addAttribute("unavailable", unavailable);
         return "trading";
     }
 
-    private static String url(int orders, List<Long> activity) {
+    private static String url(int positions, int orders, List<Long> activity) {
         var params = new ArrayList<String>();
+        if (positions > 1) params.add("positions=" + positions);
         if (orders > 1) params.add("orders=" + orders);
         if (!activity.isEmpty()) params.add("activity=" + activity.stream().map(String::valueOf).collect(Collectors.joining(",")));
         return "/trading" + (params.isEmpty() ? "" : "?" + String.join("&", params));

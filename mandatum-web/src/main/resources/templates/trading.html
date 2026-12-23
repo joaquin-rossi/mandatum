@@ -9,11 +9,23 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel totals" data-live="positions" data-topics="trader">
-        <h2>Net position</h2>
-        <span th:each="p : ${positions}" th:data-key="${p.symbol}"><a th:href="@{/market/{s}(s=${p.symbol})}" th:text="${p.symbol}">SPY</a>
-            <span th:classappend="${p.qty > 0} ? 'bid' : 'ask'" th:text="${p.qty > 0 ? '+' : ''} + ${@fmt.number(p.qty)}">+120</span></span>
-        <span th:if="${#lists.isEmpty(positions)}" class="muted">–</span>
+    <section class="panel" data-live="positions" data-topics="trader">
+        <div class="panel-head list-head">
+            <h2>Positions</h2>
+            <nav th:replace="~{fragments/layout :: pager(${positionsPager}, 'positions')}"></nav>
+        </div>
+        <table class="data">
+            <thead><tr><th>Symbol</th><th class="num">Net</th><th class="num">Open buy</th><th class="num">Open sell</th></tr></thead>
+            <tbody>
+            <tr th:each="p : ${positions}" th:data-key="${p.symbol}">
+                <td><a th:href="@{/market/{s}(s=${p.symbol})}" th:text="${p.symbol}">SPY</a></td>
+                <td class="num" th:classappend="${p.net > 0} ? 'bid' : (${p.net < 0} ? 'ask')" th:text="${p.net > 0 ? '+' : ''} + ${@fmt.number(p.net)}">+120</td>
+                <td class="num" th:text="${p.openBuy == 0} ? '–' : ${@fmt.number(p.openBuy)}">50</td>
+                <td class="num" th:text="${p.openSell == 0} ? '–' : ${@fmt.number(p.openSell)}">80</td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(positions)}"><td colspan="4" class="empty">No positions</td></tr>
+            </tbody>
+        </table>
     </section>
 
     <!-- On narrow screens, one list at a time -->
@@ -26,12 +38,6 @@
             <div class="panel-head list-head">
                 <h2>Open orders <span class="count" th:text="${@fmt.number(openCount)}">3</span></h2>
                 <nav th:replace="~{fragments/layout :: pager(${ordersPager}, 'open orders')}"></nav>
-            </div>
-            <div class="totals open-totals">
-                <span th:each="t : ${openTotals}" th:data-key="${t.symbol}"><a th:href="@{/market/{s}(s=${t.symbol})}" th:text="${t.symbol}">SPY</a>
-                    Buy <span class="bid" th:text="${@fmt.number(t.buy)}">120</span>
-                    Sell <span class="ask" th:text="${@fmt.number(t.sell)}">80</span></span>
-                <span th:if="${#lists.isEmpty(openTotals)}" class="muted">–</span>
             </div>
             <table class="data orders">
                 <colgroup>
