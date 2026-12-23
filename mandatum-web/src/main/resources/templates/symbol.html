@@ -5,14 +5,14 @@
 <header th:replace="~{fragments/layout :: header('market')}"></header>
 <main class="page">
     <div class="page-title">
-        <h1><a th:href="@{/}" class="crumb">Market</a> / <span th:text="${book.symbol}">SPY</span></h1>
-        <div th:replace="~{fragments/layout :: refresh(@{/symbols/{s}(s=${book.symbol})})}"></div>
+        <h1><a th:href="@{/market}" class="crumb">Market</a> / <span th:text="${book.symbol}">SPY</span></h1>
+        <div th:replace="~{fragments/layout :: refresh(@{/market/{s}(s=${book.symbol})})}"></div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
     <section class="panel" th:if="${user.trader}">
         <h2>New order</h2>
-        <form th:replace="~{fragments/layout :: order-form(${symbols}, ${book.symbol}, '/symbols/' + ${book.symbol})}"></form>
+        <form th:replace="~{fragments/layout :: order-form(${symbols}, ${book.symbol}, '/market/' + ${book.symbol})}"></form>
     </section>
 
     <section class="panel" data-live="depth">
@@ -85,7 +85,7 @@
                 <thead><tr><th>Trade</th><th>Time</th><th class="num">Price</th><th class="num">Qty</th><th class="wide">Aggressor</th></tr></thead>
                 <tbody>
                 <tr th:each="t : ${book.trades}" th:data-key="${t.id}">
-                    <td><a th:href="@{/symbols/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
+                    <td><a th:href="@{/market/{s}/trades/{id}(s=${book.symbol},id=${t.id})}" th:text="'#' + ${t.id}"></a></td>
                     <td th:text="${@fmt.time(t.time)}"></td>
                     <td class="num" th:text="${@fmt.number(t.price)}" th:classappend="${t.aggressorSide == 'BUY'} ? 'bid' : 'ask'"></td>
                     <td class="num" th:text="${@fmt.number(t.qty)}"></td>

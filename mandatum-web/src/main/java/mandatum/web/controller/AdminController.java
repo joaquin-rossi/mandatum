@@ -23,7 +23,7 @@ public class AdminController {
         var name = symbol.strip().toUpperCase();
         if (!name.matches("[A-Z0-9._-]{1,16}")) {
             redirect.addFlashAttribute("error", "Invalid symbol: use 1 to 16 letters, digits, '.', '_' or '-'");
-            return "redirect:/";
+            return "redirect:/market";
         }
         try {
             server.createSymbol(user.getToken(), name);
@@ -31,6 +31,6 @@ public class AdminController {
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("error", e.getMessage());
         }
-        return "redirect:/";
+        return "redirect:/market";
     }
 }

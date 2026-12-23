@@ -17,17 +17,22 @@ public class MarketController {
     private final MarketData market;
 
     @GetMapping("/")
+    String home() {
+        return "redirect:/market";
+    }
+
+    @GetMapping("/market")
     String market(Model model) {
         model.addAttribute("summaries", market.summaries());
         return "market";
     }
 
-    @GetMapping("/symbols/{symbol}")
+    @GetMapping("/market/{symbol}")
     String symbol(@PathVariable String symbol, Model model, RedirectAttributes redirect) {
         var book = market.book(symbol);
         if (book.isEmpty()) {
             redirect.addFlashAttribute("error", "Unknown symbol: " + symbol);
-            return "redirect:/";
+            return "redirect:/market";
         }
         model.addAttribute("book", book.get());
         model.addAttribute("view", BookView.of(book.get().depth()));

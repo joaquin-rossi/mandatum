@@ -26,7 +26,7 @@ public class SecurityConfig {
                 .anyRequest().authenticated())
             .formLogin(form -> form
                 .loginPage("/login")
-                .defaultSuccessUrl("/", true)
+                .defaultSuccessUrl("/market", true)
                 .failureHandler(SecurityConfig::loginFailed)
                 .permitAll())
             .logout(logout -> logout.addLogoutHandler(webSessions).logoutSuccessUrl("/login?logout"))

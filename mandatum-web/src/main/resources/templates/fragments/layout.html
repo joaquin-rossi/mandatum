@@ -11,9 +11,9 @@
 <body>
 <header th:fragment="header(active)" class="topbar">
     <div class="topbar-inner">
-        <a class="brand" th:href="@{/}">Mandatum</a>
+        <a class="brand" th:href="@{/market}">Mandatum</a>
         <nav>
-            <a th:href="@{/}" th:classappend="${active == 'market'} ? 'active'" th:attrappend="aria-current=${active == 'market'} ? 'page'">Market</a>
+            <a th:href="@{/market}" th:classappend="${active == 'market'} ? 'active'" th:attrappend="aria-current=${active == 'market'} ? 'page'">Market</a>
             <a th:if="${user.trader}" th:href="@{/trading}" th:classappend="${active == 'trading'} ? 'active'" th:attrappend="aria-current=${active == 'trading'} ? 'page'">Trading</a>
         </nav>
         <div class="account">

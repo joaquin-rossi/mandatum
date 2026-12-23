@@ -6,7 +6,7 @@
 <main class="page">
     <div class="page-title">
         <h1>Market</h1>
-        <div th:replace="~{fragments/layout :: refresh(@{/})}"></div>
+        <div th:replace="~{fragments/layout :: refresh(@{/market})}"></div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
@@ -25,12 +25,12 @@
             </thead>
             <tbody>
             <tr th:each="s : ${summaries}" th:data-key="${s.symbol}">
-                <td><a th:href="@{/symbols/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a></td>
+                <td><a th:href="@{/market/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestBid?.qty)}"></td>
                 <td class="num" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.number(s.bestBid?.price)}"></td>
                 <td class="num" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.number(s.bestAsk?.price)}"></td>
                 <td class="num wide" th:text="${@fmt.number(s.bestAsk?.qty)}"></td>
-                <td class="num"><a th:if="${s.lastTrade}" th:href="@{/symbols/{s}/trades/{id}(s=${s.symbol},id=${s.lastTrade.id})}" th:title="'Trade #' + ${s.lastTrade.id}" th:text="${@fmt.number(s.lastTrade.price)}"></a><th:block th:unless="${s.lastTrade}">–</th:block></td>
+                <td class="num"><a th:if="${s.lastTrade}" th:href="@{/market/{s}/trades/{id}(s=${s.symbol},id=${s.lastTrade.id})}" th:title="'Trade #' + ${s.lastTrade.id}" th:text="${@fmt.number(s.lastTrade.price)}"></a><th:block th:unless="${s.lastTrade}">–</th:block></td>
                 <td class="num wide" th:text="${@fmt.number(s.lastTrade?.qty)}"></td>
             </tr>
             <tr th:if="${#lists.isEmpty(summaries)}">

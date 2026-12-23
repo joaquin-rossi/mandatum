@@ -25,7 +25,7 @@ public class HistoryController {
         return "order";
     }
 
-    @GetMapping("/symbols/{symbol}/trades/{tradeId}")
+    @GetMapping("/market/{symbol}/trades/{tradeId}")
     String trade(@AuthenticationPrincipal WebUser user, @PathVariable String symbol, @PathVariable long tradeId, Model model) {
         var trade = server.trade(user.getToken(), tradeId).filter(t -> t.symbol().equals(symbol)).orElseThrow(HistoryController::notFound);
         model.addAttribute("trade", trade);

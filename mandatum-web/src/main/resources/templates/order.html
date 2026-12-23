@@ -30,7 +30,7 @@
             </div>
         </div>
         <dl class="facts">
-            <div><dt>Symbol</dt><dd><a th:href="@{/symbols/{s}(s=${details.symbol})}" th:text="${details.symbol}"></a></dd></div>
+            <div><dt>Symbol</dt><dd><a th:href="@{/market/{s}(s=${details.symbol})}" th:text="${details.symbol}"></a></dd></div>
             <div><dt>Side</dt><dd th:text="${@fmt.side(details.side)}" th:classappend="${details.side == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Limit price</dt><dd th:text="${@fmt.number(details.price)}"></dd></div>
             <div><dt>Quantity</dt><dd th:text="${@fmt.number(details.qty)}"></dd></div>
@@ -49,7 +49,7 @@
                 <td th:text="${@fmt.dateTime(e.time)}"></td>
                 <td th:text="${@fmt.event(e.type)}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask'"></td>
                 <td><span th:text="${e.text}"></span><th:block th:if="${e.tradeId != null}"> · <a
-                    th:href="@{/symbols/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+                    th:href="@{/market/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>
             </tbody>
         </table>
