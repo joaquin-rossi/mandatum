@@ -30,6 +30,10 @@ public class Format {
     }
 
     // Shorter ones, for the charts; live.js writes them the same way
+    public static String time(Instant time) {
+        return TIME.format(time);
+    }
+
     public static String minute(Instant time) {
         return MINUTE.format(time);
     }

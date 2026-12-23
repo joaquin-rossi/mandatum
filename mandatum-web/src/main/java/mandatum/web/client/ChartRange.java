@@ -11,7 +11,8 @@ import lombok.RequiredArgsConstructor;
 @Getter
 @RequiredArgsConstructor
 public enum ChartRange {
-    FIVE_MINUTES("5m", "5 minutes", Duration.ofMinutes(5), Duration.ofSeconds(1), Duration.ofMinutes(1)),
+    MINUTE("1m", "minute", Duration.ofMinutes(1), Duration.ofSeconds(1), Duration.ofSeconds(10)),
+    FIVE_MINUTES("5m", "5 minutes", Duration.ofMinutes(5), Duration.ofSeconds(5), Duration.ofMinutes(1)),
     HOUR("1H", "hour", Duration.ofHours(1), Duration.ofMinutes(1), Duration.ofMinutes(10)),
     SIX_HOURS("6H", "6 hours", Duration.ofHours(6), Duration.ofMinutes(5), Duration.ofHours(1)),
     DAY("1D", "24 hours", Duration.ofDays(1), Duration.ofMinutes(15), Duration.ofHours(4)),

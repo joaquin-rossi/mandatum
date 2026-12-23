@@ -14,7 +14,7 @@
     <div th:replace="~{fragments/layout :: messages}"></div>
 
     <section class="panel" data-live="price" th:data-topics="'symbol:' + ${book.symbol}"
-             th:with="seconds=${chart.range.interval.toSeconds() < 60}" th:data-timed="${seconds} ? 1 : 60">
+             th:with="interval=${chart.range.interval.toSeconds()}" th:data-timed="${interval < 60} ? ${interval} : 60">
         <div class="panel-head">
             <h2>Price</h2>
             <div class="groups chart-styles">
@@ -59,7 +59,7 @@
                     <div th:each="p : ${chart.points}" class="price-step" th:classappend="${p.right} ? 'price-step-right'" th:data-key="${p.start}"
                          th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--top:' + ${p.top}">
                         <dl class="chart-tip">
-                            <dt class="chart-tip-title"><time th:data-show="${seconds} ? 'second' : 'day minute'" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
+                            <dt class="chart-tip-title"><time th:data-show="${interval < 60} ? 'second' : 'day minute'" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
                             <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
                             <th:block th:if="${chart.candles}">
                                 <dt>Open</dt><dd th:text="${@fmt.number(p.open)}"></dd>
@@ -72,9 +72,9 @@
                     </div>
                 </div>
             </div>
-            <div class="time-axis muted" aria-hidden="true" th:with="days=${chart.range.tick.toHours() >= 24}">
-                <time th:each="t : ${chart.times}" th:style="'left:' + ${t.left} + '%'" th:data-show="${days} ? 'day' : 'minute'" th:datetime="${t.time}"
-                      th:text="${days} ? ${@fmt.day(t.time)} : ${@fmt.minute(t.time)}">16:00</time>
+            <div class="time-axis muted" aria-hidden="true" th:with="tick=${chart.range.tick.toSeconds()},show=${tick >= 86400} ? 'day' : (${tick < 60} ? 'second' : 'minute')">
+                <time th:each="t : ${chart.times}" th:style="'left:' + ${t.left} + '%'" th:data-show="${show}" th:datetime="${t.time}"
+                      th:text="${show == 'day'} ? ${@fmt.day(t.time)} : (${show == 'second'} ? ${@fmt.time(t.time)} : ${@fmt.minute(t.time)})">16:00</time>
             </div>
         </div>
     </section>
