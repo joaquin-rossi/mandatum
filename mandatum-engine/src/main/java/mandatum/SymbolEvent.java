@@ -1,5 +1,7 @@
 package mandatum;
 
+import java.time.Instant;
+
 public sealed interface SymbolEvent {
     String symbol();
 
@@ -7,7 +9,8 @@ public sealed interface SymbolEvent {
         String symbol,
         long tradeId,
         PriceQty fill,
-        Side aggressorSide
+        Side aggressorSide,
+        Instant time
     ) implements SymbolEvent {
     }
 

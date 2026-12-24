@@ -135,6 +135,16 @@ class ExchangeTest {
     }
 
     @Test
+    void aTradeIsNotifiedWithTheTimeItIsRecordedWith() {
+        var trades = new ArrayList<SymbolEvent.Trade>();
+        exchange.subscribeSymbol("SPY", SymbolEvent.Trade.class, trades::add);
+        alice.submit("SPY", order(SELL, 100, 5));
+        bob.submit("SPY", order(BUY, 100, 2));
+
+        assertEquals(exchange.history().trade("alice", 0).orElseThrow().time(), trades.getFirst().time());
+    }
+
+    @Test
     void exchangeSubscriptionStartsWithTheExistingSymbols() {
         var events = new ArrayList<ExchangeEvent>();
         exchange.subscribe(events::add);

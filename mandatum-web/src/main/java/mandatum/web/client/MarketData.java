@@ -91,7 +91,7 @@ public class MarketData {
             var event = mapper.readTree(data);
             switch (type) {
                 case "LevelUpdated" -> book.level(event.get("side").asString(), event.get("price").asLong(), event.get("qty").asLong());
-                case "Trade" -> book.trade(new Trade(event.get("tradeId").asLong(), Instant.now(), event.get("fill").get("price").asLong(),
+                case "Trade" -> book.trade(new Trade(event.get("tradeId").asLong(), Instant.parse(event.get("time").asString()), event.get("fill").get("price").asLong(),
                     event.get("fill").get("qty").asLong(), event.get("aggressorSide").asString()));
                 default -> {}
             }

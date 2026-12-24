@@ -1,14 +1,15 @@
 package mandatum.internal;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 
 import mandatum.TraderEvent;
 
-class EventTraderView implements Consumer<BookEvent> {
+class EventTraderView implements BiConsumer<Instant, BookEvent> {
     private final Map<String, List<TraderConnectionImpl>> connections = new ConcurrentHashMap<>();
 
     void add(TraderConnectionImpl connection) {
@@ -27,7 +28,7 @@ class EventTraderView implements Consumer<BookEvent> {
     }
 
     @Override
-    public void accept(BookEvent event) {
+    public void accept(Instant time, BookEvent event) {
         TraderEventMapper.map(event, this::deliver);
     }
 

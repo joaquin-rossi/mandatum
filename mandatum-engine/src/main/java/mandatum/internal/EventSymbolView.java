@@ -1,5 +1,6 @@
 package mandatum.internal;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -7,13 +8,14 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import mandatum.Side;
 import mandatum.EventSubscription;
 import mandatum.SymbolEvent;
 
-class EventSymbolView implements Consumer<BookEvent> {
+class EventSymbolView implements BiConsumer<Instant, BookEvent> {
     record Subscribing(EventSubscription subscription, Runnable start) {}
 
     private static final class TypedListener extends Listener<SymbolEvent> {
@@ -65,9 +67,9 @@ class EventSymbolView implements Consumer<BookEvent> {
     }
 
     @Override
-    public void accept(BookEvent event) {
+    public void accept(Instant time, BookEvent event) {
         switch (event) {
-            case BookEvent.Matched e -> matched(e);
+            case BookEvent.Matched e -> matched(time, e);
             case BookEvent.Rested e -> deliver(added(e));
             case BookEvent.Reduced e -> deliver(new SymbolEvent.OrderModified(e.symbol(), e.orderId(), e.remaining()));
             case BookEvent.Canceled e -> deliver(new SymbolEvent.OrderDeleted(e.symbol(), e.orderId()));
@@ -76,8 +78,8 @@ class EventSymbolView implements Consumer<BookEvent> {
         }
     }
 
-    private void matched(BookEvent.Matched e) {
-        deliver(new SymbolEvent.Trade(e.symbol(), e.tradeId(), e.fill(), e.aggressorSide()));
+    private void matched(Instant time, BookEvent.Matched e) {
+        deliver(new SymbolEvent.Trade(e.symbol(), e.tradeId(), e.fill(), e.aggressorSide(), time));
 
         var book = e.bookOrder();
         deliver(new SymbolEvent.OrderExecuted(e.symbol(), book.orderId(), e.tradeId(), e.fill(), book.remaining()));

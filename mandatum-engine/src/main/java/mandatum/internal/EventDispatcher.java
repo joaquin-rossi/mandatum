@@ -1,14 +1,16 @@
 package mandatum.internal;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 class EventDispatcher {
-    private final List<Consumer<BookEvent>> bookListeners = new ArrayList<>();
+    private final List<BiConsumer<Instant, BookEvent>> bookListeners = new ArrayList<>();
     private final List<Consumer<ExchangeUpdate>> exchangeListeners = new ArrayList<>();
 
-    void addBookListener(Consumer<BookEvent> listener) {
+    void addBookListener(BiConsumer<Instant, BookEvent> listener) {
         bookListeners.add(listener);
     }
 
@@ -16,9 +18,9 @@ class EventDispatcher {
         exchangeListeners.add(listener);
     }
 
-    void publish(List<BookEvent> events) {
+    void publish(Instant time, List<BookEvent> events) {
         for (var event : events) {
-            for (var l : bookListeners) l.accept(event);
+            for (var l : bookListeners) l.accept(time, event);
         }
     }
 

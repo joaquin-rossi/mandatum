@@ -61,7 +61,8 @@ class ExchangeImpl implements Exchange {
 
     // Called holding the book's lock, so a book's operations are recorded and notified in order.
     private CompletableFuture<Void> publish(List<BookEvent> events) {
-        return journal.append(new Journal.Entry(Instant.now(), null, events), () -> dispatcher.publish(events));
+        var time = Instant.now();
+        return journal.append(new Journal.Entry(time, null, events), () -> dispatcher.publish(time, events));
     }
 
     // Runs the action after the events of the operations already made and before the next ones
