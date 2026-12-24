@@ -252,8 +252,16 @@ class Book {
 
     // As one operation
     public synchronized Cancellation cancelAll(String owner, CancelReason reason) {
-        var own = ordersOf(owner);
-        return new Cancellation(own.stream().map(BookOrder::getOrderId).toList(), cancel(own, reason));
+        return cancelAll(ordersOf(owner), reason);
+    }
+
+    // Those of every participant
+    public synchronized Cancellation clear(CancelReason reason) {
+        return cancelAll(orders.values().stream().sorted(Comparator.comparingLong(BookOrder::getOrderId)).toList(), reason);
+    }
+
+    private Cancellation cancelAll(List<BookOrder> canceled, CancelReason reason) {
+        return new Cancellation(canceled.stream().map(BookOrder::getOrderId).toList(), cancel(canceled, reason));
     }
 
     private CompletableFuture<Void> cancel(List<BookOrder> canceled, CancelReason reason) {

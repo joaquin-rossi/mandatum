@@ -1,9 +1,10 @@
 package mandatum;
 
 public sealed interface ExchangeEvent {
-    // The first one of a subscription, and again when it changes
+    // The first one of a subscription, and again when it changes. announcement: null if there is none
     public record ExchangeStatus(
-        boolean paused
+        boolean paused,
+        String announcement
     ) implements ExchangeEvent {
     }
 

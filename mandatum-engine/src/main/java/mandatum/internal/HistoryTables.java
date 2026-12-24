@@ -19,6 +19,9 @@ import mandatum.Trigger;
 
 // What the file of a day has. Everything is added once and never changes.
 final class HistoryTables {
+    static final String REJECTED = "rejection IS NOT NULL";
+    static final String CHANGE_REJECTED = "type IN ('CancelRejected', 'ReduceRejected', 'ReplaceRejected')";
+
     private static final String[] CREATE = {
         // The symbols and the participants, which the others have by id
         """
@@ -84,6 +87,9 @@ final class HistoryTables {
         "CREATE INDEX IF NOT EXISTS trade_maker_order ON trade (maker_order)",
         "CREATE INDEX IF NOT EXISTS order_change_participant ON order_change (participant, seq)",
         "CREATE INDEX IF NOT EXISTS order_change_order ON order_change (order_id)",
+        // To find the few rejections of who has a lot of everything else. The queries need the same conditions
+        "CREATE INDEX IF NOT EXISTS order_rejected ON \"order\" (participant, seq) WHERE " + REJECTED,
+        "CREATE INDEX IF NOT EXISTS order_change_rejected ON order_change (participant, seq) WHERE " + CHANGE_REJECTED,
     };
 
     // To be followed by a condition

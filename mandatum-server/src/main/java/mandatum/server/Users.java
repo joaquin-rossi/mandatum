@@ -67,6 +67,7 @@ public class Users implements UserDetailsService {
     }
 
     private static void checkPassword(String password) {
+        Objects.requireNonNull(password, "password");
         if (password.isEmpty()) throw new IllegalArgumentException("The password is empty");
     }
 
@@ -80,6 +81,10 @@ public class Users implements UserDetailsService {
 
     private static Account account(ResultSet row) throws SQLException {
         return new Account(row.getString("name"), Arrays.stream(row.getString("roles").split(",")).map(Role::valueOf).toList(), row.getBoolean("disabled"));
+    }
+
+    public boolean hasPassword(String name, String password) {
+        return encoder.matches(Objects.requireNonNull(password, "current"), loadUserByUsername(name).getPassword());
     }
 
     public void setPassword(String name, String password) {

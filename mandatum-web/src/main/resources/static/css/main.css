@@ -17,6 +17,8 @@
     --sell: #c4302b;
     --volume: #a3abb5;
     --idle: #c5cad1;
+    --series-1: #1f5fbf;
+    --series-2: #c26a00;
     --ok-bg: #eaf5ec;
     --ok-border: #b7dfc0;
     --error-bg: #fbeceb;
@@ -49,6 +51,8 @@
         --sell: #c23a35;
         --volume: #5f6873;
         --idle: #525b66;
+        --series-1: #5b95ea;
+        --series-2: #c97a2a;
         --ok-bg: #17291d;
         --ok-border: #2e5c3b;
         --error-bg: #331c1c;
@@ -66,6 +70,9 @@
 html { scrollbar-gutter: stable; }
 
 body {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
     margin: 0;
     background: var(--bg);
     color: var(--text);
@@ -77,6 +84,7 @@ a:hover { text-decoration: underline; }
 a:not([href]) { color: inherit; text-decoration: none; }
 
 h1 { font-size: 20px; font-weight: 600; margin: 0; }
+h3 { font-size: 13px; font-weight: 600; margin: 0; }
 h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 
 .muted { color: var(--muted); }
@@ -95,7 +103,10 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 .account .user { color: var(--muted); }
 .account .user.active { color: var(--text); }
 
-.page { max-width: 1100px; margin: 0 auto; padding: 20px; }
+.page { width: 100%; max-width: 1100px; margin: 0 auto; padding: 20px; }
+/* The last of the page, and always in sight */
+.announcement { order: 1; position: sticky; bottom: 0; z-index: 5; margin-top: auto; }
+.announcement p { margin: 0; padding: 8px 20px; background: var(--primary); color: #fff; text-align: center; overflow-wrap: anywhere; }
 .page-title { display: flex; align-items: center; gap: 16px; min-height: 32px; margin-bottom: 16px; }
 .title-actions { display: flex; gap: 8px; margin-left: auto; }
 .title-actions form { margin: 0; }
@@ -108,7 +119,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 /* As high with a pager as without it */
 .list-head { align-items: center; min-height: 28px; }
 .list-head form { margin: 0; }
-.list-head form button, .list-head > button { height: 28px; padding: 0 10px; font-size: 13px; }
+.list-head form button, .list-head > button, .list-head select { height: 28px; padding: 0 10px; font-size: 13px; }
 .pager { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
 .pager span:first-child { margin-right: 6px; }
 .pager .button { height: 28px; padding: 0 10px; font-size: 13px; }
@@ -127,7 +138,8 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
     /* Its height is fixed, unlike the book's */
     .depth-panel { order: -1; }
     .tabs { display: flex; gap: 16px; }
-    .filter { order: 1; margin-left: auto; }
+    .filter { order: 1; min-width: 0; margin-left: auto; }
+    .filter select { width: 100%; }
     .tabs label { display: block; white-space: nowrap; padding: 6px 0; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; }
     .tabs label:has(:checked) { color: var(--text); border-color: var(--accent); }
     .tabbed h2 { display: none; }
@@ -158,9 +170,18 @@ th[aria-sort="descending"] a::after { content: "▼"; }
 .market-tools select { display: none; }
 .list-tools { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
 .filter { margin: 0; }
-.market th:first-child { width: 128px; }
+.find { display: flex; gap: 8px; margin: 0 0 16px; }
+.find input { width: 160px; }
+.download { display: flex; align-items: flex-end; gap: 8px; margin: 0; }
+.market th:first-child { width: 160px; padding-left: 36px; }
+.market .symbol form { display: inline; }
+/* Over the link of the row. It can be pressed around it */
+.star { position: relative; z-index: 1; width: 24px; height: 20px; padding: 0; border: 0; background: none; font-size: 15px; color: var(--muted); }
+.star::after { content: ""; position: absolute; inset: -8px -4px -8px -8px; }
+.star:hover { background: none; color: var(--text); }
+.star[aria-pressed="true"] { color: var(--series-2); }
 .market th.qty { width: 72px; }
-.market th.turnover { width: 152px; }
+.market th.turnover { width: 140px; }
 @media (max-width: 1000px) { .turnover { display: none; } }
 @media (max-width: 800px) { .market .qty { display: none; } }
 /* The whole row goes to the symbol */
@@ -176,15 +197,16 @@ th[aria-sort="descending"] a::after { content: "▼"; }
 .empty { color: var(--muted); text-align: center; padding: 16px 8px; }
 
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-input, select {
+input, select, textarea {
     font: inherit; font-size: 14px; color: var(--text);
     height: 32px; padding: 0 8px;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
 }
+textarea { height: auto; padding: 6px 8px; resize: vertical; }
 input:disabled { opacity: .5; }
-input:focus, select:focus { outline: 2px solid var(--focus); border-color: var(--accent); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--focus); border-color: var(--accent); }
 button, .button {
-    font: inherit; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
+    font: inherit; display: inline-flex; align-items: center; height: 32px; padding: 0 12px; white-space: nowrap;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer;
 }
 button:hover, .button:hover { background: var(--bg); text-decoration: none; }
@@ -192,7 +214,7 @@ button:disabled { opacity: .5; cursor: default; }
 button.primary, .button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 button.primary:hover, .button.primary:hover { background: var(--primary-hover); }
 button.danger { color: var(--ask); }
-button.link { white-space: nowrap; border: 0; background: none; padding: 0; height: auto; color: var(--accent); }
+button.link { border: 0; background: none; padding: 0; height: auto; color: var(--accent); }
 button.link:hover { background: none; text-decoration: underline; }
 button.link:disabled { color: var(--muted); opacity: 1; text-decoration: none; }
 button.link.bid { color: var(--bid); }
@@ -211,7 +233,6 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 .dialog-form .primary { justify-content: center; }
 .submit { display: flex; gap: 8px; }
 .submit .primary { flex: 1; }
-.submit button { white-space: nowrap; }
 #override { color: var(--ask); }
 [hidden] { display: none !important; }
 /* It says why, so it has to be readable */
@@ -239,13 +260,16 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 .row-form input { width: 96px; }
 td form { margin: 0; }
 td button { height: 28px; padding: 0 10px; }
+.icon { justify-content: center; width: 28px; padding: 0; }
+.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.orders .actions form { display: inline-block; margin-left: 4px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 
-/* Toasts float over the page and fade out; clicks go through them */
-.toasts { position: fixed; right: 20px; top: 60px; z-index: 10; display: flex; flex-direction: column; gap: 8px; max-width: 420px; pointer-events: none; }
+/* Toasts float over the page, below its title, and fade out; clicks go through them */
+.toasts { position: sticky; top: 60px; height: 0; z-index: 10; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 /* Beside the order being written, which would cover them */
-body:has(.order-dialog[open]) .toasts { right: calc(max(20px, (100vw - 1100px) / 2 + 20px) + 376px); max-width: min(420px, calc(100vw - 416px)); }
-.toast { padding: 10px 12px; border: 1px solid; border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); animation: toast-out 6s forwards; }
+body:has(.order-dialog[open]) .toasts { position: fixed; height: auto; right: calc(max(20px, (100vw - 1100px) / 2 + 20px) + 376px); max-width: min(420px, calc(100vw - 416px)); }
+.toast { flex: none; max-width: 420px; padding: 10px 12px; border: 1px solid; border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); animation: toast-out 6s forwards; }
 .toast-error, .toast-warning { animation-duration: 10s; }
 @keyframes toast-out { 0%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation-timing-function: steps(1, end); } }
@@ -266,7 +290,7 @@ body:has(.order-dialog[open]) .toasts { right: calc(max(20px, (100vw - 1100px) /
 .stale .as-of { color: var(--ask); font-weight: 600; }
 
 /* From a fixed height, so a message below the form does not move it */
-.login-page { display: flex; align-items: flex-start; justify-content: center; min-height: 100vh; padding-top: 28vh; }
+.login-page { flex-direction: row; align-items: flex-start; justify-content: center; min-height: 100vh; padding-top: 28vh; }
 .login { width: 360px; padding: 20px 12px; }
 .login h1 { font-size: 24px; margin-bottom: 16px; }
 .login p { margin: 0 0 16px; }
@@ -322,7 +346,18 @@ p.empty { margin: 0; }
 .chart-tip .chart-tip-title { grid-column: 1 / -1; }
 
 .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
-.server-stats { margin-bottom: 0; }
+.load { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.load .panel-head { margin-bottom: 8px; }
+.load .price-chart { --prices: 96px; height: 124px; }
+.load .price-plot { height: var(--prices); }
+.load .chart-tip { top: 0; }
+.load .price-step::after { display: none; }
+.load-line { fill: none; stroke: var(--series-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.load-line.series-2 { stroke: var(--series-2); }
+.load-axis { stroke: var(--border); vector-effect: non-scaling-stroke; }
+.legend { display: flex; gap: 12px; font-size: 12px; }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--series-1); }
+.legend .series-2::before { background: var(--series-2); }
 .stats dt { font-size: 12px; color: var(--muted); }
 .stats dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -354,6 +389,12 @@ p.empty { margin: 0; }
 .price-step::after { content: ""; position: absolute; left: 50%; top: calc(var(--top) * var(--prices) / 100); width: 8px; height: 8px; transform: translate(-50%, -50%);
                      border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); visibility: hidden; }
 .with-candles .price-step::after { display: none; }
+/* What the trader bought and sold: each one points at its price from its side, so both can be in the same place */
+.own-trades { position: absolute; left: 50%; top: calc(var(--top) * var(--prices) / 100); width: 9px; height: 8px; margin-left: -4.5px; background: var(--bid);
+              clip-path: polygon(50% 0, 100% 100%, 0 100%); pointer-events: none; }
+.own-sold { transform: translateY(-100%); background: var(--ask); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.chart-tip .bid { color: var(--bid); }
+.chart-tip .ask { color: var(--ask); }
 .price-step:hover::before, .price-step:hover::after, .price-step:hover .chart-tip { visibility: visible; }
 .price-step .chart-tip { left: 50%; }
 .price-step-right .chart-tip { left: auto; right: 50%; }
@@ -415,9 +456,11 @@ p.empty { margin: 0; }
     .panel { padding: 12px; }
     .page-title { flex-wrap: wrap; gap: 8px 12px; }
     /* Smaller, and iOS zooms in when typing */
-    input, select { font-size: 16px; }
+    input, select, textarea { font-size: 16px; }
     td button { height: 36px; }
-    .pager .button, .list-head form button, .list-head > button { height: 36px; }
+    .pager .button, .list-head form button, .list-head > button, .list-head select { height: 36px; }
+    .icon { width: 36px; }
+    .star { height: 24px; }
     .cancel-orders { width: 84px; }
     .expires { width: 100px; }
     .market-tools input { flex: 1; width: 0; min-width: 0; }
@@ -430,9 +473,11 @@ p.empty { margin: 0; }
     .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .stats div { grid-column: span 2; }
     .stats div:nth-child(n+4) { grid-column: span 3; }
-    .toasts { left: 12px; right: 12px; top: 68px; max-width: none; }
-    body:has(.order-dialog[open]) .toasts { right: 12px; top: 8px; max-width: none; }
+    .toasts { top: 68px; align-items: stretch; }
+    .toast { max-width: none; }
+    body:has(.order-dialog[open]) .toasts { left: 12px; right: 12px; top: 8px; max-width: none; }
     .wide { display: none; }
+    .load { grid-template-columns: minmax(0, 1fr); }
 
     .conditions { grid-template-columns: minmax(0, 1fr); }
     .submit button { padding: 0 6px; font-size: 13px; }
@@ -452,6 +497,11 @@ p.empty { margin: 0; }
     .order-actions .row-form input { flex: 1; min-width: 0; width: 0; }
     .order-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; justify-content: space-between; padding: 12px; background: var(--surface); border-top: 1px solid var(--border); }
     body:has(.order-actions) .page { padding-bottom: 76px; }
+    body:has(.order-actions) .announcement { bottom: 57px; }
+    .announcement p { padding: 8px 12px; }
+    .find input { flex: 1; width: 0; min-width: 0; }
+    .download label { flex: 1; min-width: 0; }
+    .download input { width: 100%; }
     .activity .date { width: 96px; }
     .activity .event { width: 96px; }
 
@@ -459,7 +509,7 @@ p.empty { margin: 0; }
     .orders, .orders tbody { display: block; }
     .orders colgroup, .orders thead { display: none; }
     /* Each open order in two lines: "#2 SPY Buy", then "25 @ 498"; Cancel beside them */
-    .orders tr { position: relative; display: flex; flex-wrap: wrap; column-gap: 6px; padding: 6px 84px 6px 0; border-bottom: 1px solid var(--line); }
+    .orders tr { position: relative; display: flex; flex-wrap: wrap; column-gap: 6px; padding: 6px 88px 6px 0; border-bottom: 1px solid var(--line); }
     .orders tr::before { content: ""; flex-basis: 100%; order: 1; }
     .orders tbody tr:last-child { border-bottom: 0; }
     .orders tbody td { border: 0; padding: 0; text-align: left !important; }
@@ -468,6 +518,17 @@ p.empty { margin: 0; }
     .orders tbody td[data-label="Price"]::before { content: "@ "; color: var(--muted); }
     .orders tbody td.actions { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
     .orders tbody td.empty { flex-basis: 100%; text-align: center !important; padding: 16px 8px; }
+
+    /* Each position is a block: its symbol and its button, then its quantities with their names */
+    .positions, .positions tbody { display: block; }
+    .positions thead { display: none; }
+    .positions tr { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .positions tbody tr:last-child { border-bottom: 0; }
+    .positions tbody td { border: 0; padding: 2px 4px; text-align: left !important; }
+    .positions tbody td:first-child { grid-column: 1 / -1; display: flex; align-items: center; min-height: 36px; padding-right: 88px; font-weight: 600; }
+    .positions tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); }
+    .positions tbody td.actions { position: absolute; right: 0; top: 8px; }
+    .positions tbody td.empty { justify-content: center; padding: 16px 8px; font-weight: 400; }
 
     /* Each symbol is a block: its name, then its prices with their names */
     .market, .market tbody { display: block; }

@@ -2,10 +2,12 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('Trade #' + ${trade.tradeId})}"></head>
 <body>
-<header th:replace="~{fragments/layout :: header('market', false)}"></header>
+<header th:replace="~{fragments/layout :: header(${report} ? 'admin' : 'market', false)}"></header>
 <main class="page">
     <div class="page-title">
-        <h1><a th:href="@{/}" class="crumb">Market</a> / <a th:href="@{/market/{s}(s=${trade.symbol})}" class="crumb" th:text="${trade.symbol}">SPY</a>
+        <h1><th:block th:if="${report}"><a th:href="@{/admin}" class="crumb">Admin</a> / <a
+            th:href="@{/admin/symbols/{s}(s=${trade.symbol})}" class="crumb" th:text="${trade.symbol}">SPY</a></th:block><th:block th:unless="${report}"><a th:href="@{/}" class="crumb">Market</a> / <a
+            th:href="@{/market/{s}(s=${trade.symbol})}" class="crumb" th:text="${trade.symbol}">SPY</a></th:block>
             / <span th:text="'Trade #' + ${trade.tradeId}">Trade #1</span></h1>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
@@ -16,7 +18,13 @@
             <div><dt>Quantity</dt><dd th:text="${@fmt.number(trade.fill.qty)}"></dd></div>
             <div><dt>Price</dt><dd th:text="${@fmt.money(trade.symbol, trade.fill.price)}" th:classappend="${trade.takerSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Taker</dt><dd th:text="${trade.takerSide == 'BUY'} ? 'Buyer' : 'Seller'" th:classappend="${trade.takerSide == 'BUY'} ? 'bid' : 'ask'"></dd></div>
-            <div th:if="${user.trader}"><dt>Your orders</dt>
+            <th:block th:if="${report}">
+                <div><dt>Buyer</dt><dd><a th:href="@{/admin/users/{n}(n=${report.buyer})}" th:text="${report.buyer}">alice</a> · <a
+                    th:href="@{/admin/orders/{id}(id=${report.buyOrderId})}" th:text="'Order #' + ${report.buyOrderId}">Order #1</a></dd></div>
+                <div><dt>Seller</dt><dd><a th:href="@{/admin/users/{n}(n=${report.seller})}" th:text="${report.seller}">bob</a> · <a
+                    th:href="@{/admin/orders/{id}(id=${report.sellOrderId})}" th:text="'Order #' + ${report.sellOrderId}">Order #2</a></dd></div>
+            </th:block>
+            <div th:if="${user.trader and report == null}"><dt>Your orders</dt>
                 <dd><span th:if="${#lists.isEmpty(trade.orderIds)}">–</span>
                     <a th:each="id : ${trade.orderIds}" class="own-order" th:href="@{/trading/orders/{id}(id=${id})}" th:text="'Order #' + ${id}"></a></dd></div>
         </dl>

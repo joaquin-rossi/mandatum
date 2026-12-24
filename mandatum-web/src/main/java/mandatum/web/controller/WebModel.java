@@ -19,6 +19,11 @@ public class WebModel {
         return market.paused();
     }
 
+    @ModelAttribute("announcement")
+    String announcement() {
+        return market.announcement();
+    }
+
     @ModelAttribute("user")
     WebUser user(@AuthenticationPrincipal WebUser user) {
         return user;

@@ -3,7 +3,7 @@ package mandatum.internal;
 import mandatum.Currency;
 
 sealed interface ExchangeUpdate {
-    record ExchangeStatus(boolean paused) implements ExchangeUpdate {}
+    record ExchangeStatus(boolean paused, String announcement) implements ExchangeUpdate {}
 
     record SymbolCreated(String symbol, int decimals, Currency currency, boolean paused) implements ExchangeUpdate {}
 

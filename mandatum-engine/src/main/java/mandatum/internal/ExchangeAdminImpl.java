@@ -38,6 +38,11 @@ class ExchangeAdminImpl implements ExchangeAdmin {
     }
 
     @Override
+    public void setAnnouncement(String announcement) {
+        exchange.setAnnouncement(announcement);
+    }
+
+    @Override
     public boolean cancel(String participant, String symbol, long orderId) {
         return exchange.cancel(participant, symbol, orderId, CancelReason.BY_EXCHANGE);
     }
@@ -50,5 +55,10 @@ class ExchangeAdminImpl implements ExchangeAdmin {
     @Override
     public List<Long> cancelAll(String participant, String symbol) {
         return exchange.cancelAll(participant, symbol, CancelReason.BY_EXCHANGE);
+    }
+
+    @Override
+    public List<Long> clear(String symbol) {
+        return exchange.clear(symbol, CancelReason.BY_EXCHANGE);
     }
 }

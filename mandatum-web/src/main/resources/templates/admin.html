@@ -7,6 +7,7 @@
     <div class="page-title">
         <h1>Admin</h1>
         <div class="title-actions" data-live="exchange">
+            <button type="button" data-dialog="announce" aria-haspopup="dialog">Announcement</button>
             <form th:action="@{/admin/exchange/paused}" method="post" class="actions" th:data-confirm="${exchangePaused} ? null : 'Pause the exchange? No symbol takes new orders until it is resumed.'">
                 <input type="hidden" name="paused" th:value="${!exchangePaused}">
                 <input type="hidden" name="back" th:value="${url}">
@@ -15,6 +16,12 @@
         </div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <form class="find" method="get" th:action="@{/admin/find}" role="search">
+        <select name="kind" aria-label="What to find"><option value="order">Order</option><option value="trade">Trade</option></select>
+        <input type="number" name="id" min="1" step="1" placeholder="Number" aria-label="Number" required>
+        <button type="submit">Find</button>
+    </form>
 
     <section class="panel" data-live="status" data-timed="5">
         <h2>Server</h2>
@@ -25,6 +32,10 @@
             <div><dt>Current state</dt><dd th:text="${status} ? ${@fmt.bytes(status.stateBytes)} : '–'">4.3 MB</dd></div>
             <div><dt>Free disk</dt><dd th:text="${status} ? ${@fmt.bytes(status.freeBytes)} : '–'">120 GB</dd></div>
         </dl>
+        <div class="load">
+            <div th:replace="~{:: load-chart('Orders per second', ${rate})}"></div>
+            <div th:replace="~{:: load-chart('Latency (ms)', ${latency})}"></div>
+        </div>
     </section>
 
     <div class="columns">
@@ -35,12 +46,12 @@
                 <nav th:replace="~{fragments/layout :: pager(${symbolsPager}, 'symbols')}"></nav>
             </div>
             <table class="data">
-                <colgroup><col><col style="width: 88px"><col class="wide" style="width: 72px"><col style="width: 92px"></colgroup>
-                <thead><tr><th>Symbol</th><th>Currency</th><th class="num wide">Decimals</th><th aria-label="Actions"></th></tr></thead>
+                <colgroup><col><col class="wide" style="width: 88px"><col class="wide" style="width: 72px"><col style="width: 92px"></colgroup>
+                <thead><tr><th>Symbol</th><th class="wide">Currency</th><th class="num wide">Decimals</th><th aria-label="Actions"></th></tr></thead>
                 <tbody>
                 <tr th:each="s : ${symbols}" th:data-key="${s.symbol}">
-                    <td><a th:href="@{/market/{s}(s=${s.symbol})}" th:text="${s.symbol}">SPY</a> <span th:if="${s.paused}" class="paused">Paused</span></td>
-                    <td th:text="${s.unit.describe()}">USD ($)</td>
+                    <td><a th:href="@{/admin/symbols/{s}(s=${s.symbol})}" th:text="${s.symbol}">SPY</a> <span th:if="${s.paused}" class="paused">Paused</span></td>
+                    <td class="wide" th:text="${s.unit.describe()}">USD ($)</td>
                     <td class="num wide" th:text="${s.decimals}">2</td>
                     <td class="actions">
                         <form th:action="@{/admin/symbols/{s}/paused(s=${s.symbol})}" method="post">
@@ -50,7 +61,7 @@
                         </form>
                     </td>
                 </tr>
-                <tr th:if="${#lists.isEmpty(symbols)}"><td colspan="4" class="empty">No symbols</td></tr>
+                <tr th:if="${#lists.isEmpty(symbols)}"><td colspan="2" class="empty">No symbols</td><td colspan="2" class="wide"></td></tr>
                 </tbody>
             </table>
         </section>
@@ -107,7 +118,7 @@
                     <td><time th:replace="~{fragments/layout :: local-time(${a.time})}"></time></td>
                     <td><a th:href="@{/admin/users/{n}(n=${a.admin})}" th:text="${a.admin}">admin</a></td>
                     <td><span th:text="${@fmt.action(a.type)}">Symbol created</span><th:block th:if="${a.target}">: <a
-                        th:href="${#strings.startsWith(a.type, 'SYMBOL')} ? @{/market/{s}(s=${a.target})} : @{/admin/users/{n}(n=${a.target})}" th:text="${a.target}">SPY</a></th:block><span
+                        th:href="${#strings.startsWith(a.type, 'SYMBOL')} ? @{/admin/symbols/{s}(s=${a.target})} : @{/admin/users/{n}(n=${a.target})}" th:text="${a.target}">SPY</a></th:block><span
                         th:if="${a.detail}" class="muted" th:text="' · ' + ${a.detail}"> · 2 decimals, USD ($)</span></td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(actions)}"><td colspan="3" class="empty">No activity</td></tr>
@@ -116,6 +127,22 @@
         </section>
     </div>
 
+    <dialog id="announce" class="dialog" aria-labelledby="announce-title">
+        <form id="announcement" th:action="@{/admin/announcement}" method="post" class="dialog-form">
+            <div class="dialog-title">
+                <h2 id="announce-title">Announcement</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <label>Text
+                <textarea name="text" rows="3" maxlength="200" required autofocus th:text="${announcement}"></textarea>
+            </label>
+            <div class="submit">
+                <button type="submit" class="primary">Publish</button>
+                <button th:if="${announcement}" type="submit" class="danger" form="no-announcement">Remove</button>
+            </div>
+        </form>
+        <form id="no-announcement" th:action="@{/admin/announcement}" method="post"></form>
+    </dialog>
     <!-- Open from the start if it was not created -->
     <dialog id="new-symbol" class="dialog" aria-labelledby="symbol-title" th:data-open="${symbolError != null}">
         <form th:action="@{/admin/symbols}" method="post" class="dialog-form">
@@ -162,5 +189,33 @@
     </dialog>
 </main>
 <script th:src="@{/js/dialog.js}"></script>
+<div th:remove="all"><div th:fragment="load-chart(title, chart)" class="load-chart">
+    <div class="panel-head">
+        <h3 th:text="${title}">Latency (ms)</h3>
+        <div th:if="${chart.lines.size() > 1}" class="legend muted"><span th:each="l : ${chart.lines}" th:class="${l.css}" th:text="${l.name}">Median</span></div>
+    </div>
+    <div class="price-chart" th:style="'--gutter:' + ${chart.gutter}">
+        <div th:if="${chart.empty}" class="chart-empty empty">No orders in the last hour</div>
+        <div th:unless="${chart.empty}" class="price-plot">
+            <svg class="prices" th:viewBox="'0 0 ' + ${chart.width} + ' 100'" preserveAspectRatio="none" role="img" th:attr="aria-label=${title} + ' in the last hour'">
+                <line th:each="t : ${chart.ticks}" class="chart-grid" x1="0" th:attr="x2=${chart.width},y1=${t.top},y2=${t.top}"/>
+                <path th:each="l : ${chart.lines}" class="load-line" th:classappend="${l.css}" th:attr="d=${l.path}"/>
+                <line class="load-axis" x1="0" y1="100" y2="100" th:attr="x2=${chart.width}"/>
+            </svg>
+            <div class="price-labels muted" aria-hidden="true"><span th:each="t : ${chart.ticks}" th:style="'top:' + ${t.top} + '%'" th:text="${t.value}">100</span></div>
+            <div aria-hidden="true">
+                <div th:each="p : ${chart.points}" class="price-step" th:classappend="${p.right} ? 'price-step-right'" th:data-key="${p.start}" th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%'">
+                    <dl class="chart-tip">
+                        <dt class="chart-tip-title"><time data-show="second" th:datetime="${p.start}" th:text="${@fmt.time(p.start)}">16:45:30</time></dt>
+                        <th:block th:each="l : ${chart.lines}"><dt th:text="${l.name}">Median</dt><dd th:text="${p.values[lStat.index]}">1.2</dd></th:block>
+                    </dl>
+                </div>
+            </div>
+        </div>
+        <div class="time-axis muted" aria-hidden="true">
+            <time th:each="t : ${chart.times}" th:style="'left:' + ${t.left} + '%'" data-show="minute" th:datetime="${t.time}" th:text="${@fmt.minute(t.time)}">16:00</time>
+        </div>
+    </div>
+</div></div>
 </body>
 </html>

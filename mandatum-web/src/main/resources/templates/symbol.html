@@ -16,7 +16,7 @@
                 <input type="hidden" name="back" th:value="@{/market/{s}(s=${book.symbol},range=${chart.range.label},chart=${style},group=${view.group})}">
                 <button type="submit" th:text="${book.paused} ? 'Resume' : 'Pause'">Pause</button>
             </form>
-            <button th:if="${user.trader}" type="button" class="primary" id="trade" data-dialog="new-order" aria-haspopup="dialog">Trade</button>
+            <button th:if="${user.trader}" type="button" class="primary" id="trade" title="Press B to buy or S to sell" aria-keyshortcuts="B S" data-dialog="new-order" aria-haspopup="dialog">Trade</button>
         </div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
@@ -67,6 +67,10 @@
                 <div aria-hidden="true">
                     <div th:each="p : ${chart.points}" class="price-step" th:classappend="${p.right} ? 'price-step-right'" th:data-key="${p.start}"
                          th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--top:' + ${p.top}">
+                        <th:block th:if="${p.own}">
+                            <span th:if="${p.own.bought}" class="own-trades own-bought" th:style="'--top:' + ${p.own.bought.top}"></span>
+                            <span th:if="${p.own.sold}" class="own-trades own-sold" th:style="'--top:' + ${p.own.sold.top}"></span>
+                        </th:block>
                         <dl class="chart-tip">
                             <dt class="chart-tip-title"><time th:data-show="${interval < 60} ? 'second' : 'day minute'" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
                             <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
@@ -78,6 +82,8 @@
                             </th:block>
                             <dt>Last</dt><dd th:text="${@fmt.money(unit, p.price)}"></dd>
                             <dt>Trades</dt><dd th:text="${@fmt.number(p.trades)}"></dd>
+                            <th:block th:if="${p.own?.bought}"><dt>You bought</dt><dd class="bid" th:text="${@fmt.number(p.own.bought.qty)} + ' @ ' + ${@fmt.money(unit, p.own.bought.averagePrice)}"></dd></th:block>
+                            <th:block th:if="${p.own?.sold}"><dt>You sold</dt><dd class="ask" th:text="${@fmt.number(p.own.sold.qty)} + ' @ ' + ${@fmt.money(unit, p.own.sold.averagePrice)}"></dd></th:block>
                         </dl>
                     </div>
                 </div>

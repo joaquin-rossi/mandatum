@@ -10,6 +10,28 @@
     <div th:replace="~{fragments/layout :: messages}"></div>
 
     <th:block th:replace="~{fragments/lists :: lists(true)}"></th:block>
+
+    <dialog id="change-order" class="dialog" aria-labelledby="change-title">
+        <form method="post" class="dialog-form" th:action="@{/trading}">
+            <div class="dialog-title">
+                <h2 id="change-title">Change order</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <input type="hidden" name="back" th:value="${ordersUrl}">
+            <input type="hidden" name="symbol">
+            <div class="pair">
+                <label>Remaining
+                    <input type="number" name="qty" min="1" step="1">
+                </label>
+                <label><span id="change-sign">Price</span>
+                    <input type="number" name="price">
+                </label>
+            </div>
+            <button type="submit" class="primary">Change order</button>
+        </form>
+    </dialog>
 </main>
+<script th:src="@{/js/dialog.js}"></script>
+<script th:src="@{/js/change.js}"></script>
 </body>
 </html>

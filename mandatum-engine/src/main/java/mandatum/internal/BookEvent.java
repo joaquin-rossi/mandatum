@@ -5,6 +5,7 @@ import java.util.stream.Stream;
 
 import mandatum.CancelReason;
 import mandatum.Order;
+import mandatum.OwnTrade;
 import mandatum.PriceQty;
 import mandatum.RejectReason;
 import mandatum.Side;
@@ -56,6 +57,13 @@ sealed interface BookEvent {
                 .map(MatchedOrder::orderId)
                 .toList();
             return new TradeDetails(tradeId, symbol, fill, takerSide, time, own);
+        }
+
+        // Of the participant, who is one of the two. Nobody trades with themselves
+        OwnTrade own(Instant time, String participant) {
+            boolean isTaker = taker.participant().equals(participant);
+            boolean isBuyer = isTaker == (takerSide == Side.BUY);
+            return new OwnTrade(tradeId, time, symbol, (isTaker ? taker : maker).orderId(), isBuyer ? Side.BUY : Side.SELL, fill, isTaker);
         }
     }
 

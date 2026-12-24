@@ -47,6 +47,7 @@ public class MarketData {
     private final List<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
     private final List<Runnable> symbolsListeners = new CopyOnWriteArrayList<>();
     private volatile boolean paused;
+    private volatile String announcement;
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
@@ -56,6 +57,7 @@ public class MarketData {
             var event = mapper.readTree(data);
             if (type.equals("ExchangeStatus")) {
                 paused = event.get("paused").asBoolean();
+                announcement = event.get("announcement").asStringOpt().orElse(null);
                 changed(null);
                 return;
             }
@@ -77,7 +79,7 @@ public class MarketData {
         symbolsListeners.add(listener);
     }
 
-    // Called with the symbol that changed, or null when it is the availability or the pause of the exchange, which all pages show
+    // Called with the symbol that changed, or null when it is the availability or the status of the exchange, which all pages show
     public void onChange(Consumer<String> listener) {
         listeners.add(listener);
     }
@@ -90,6 +92,11 @@ public class MarketData {
     // The whole exchange, whatever each symbol has
     public boolean paused() {
         return paused;
+    }
+
+    // What the exchange tells everybody, null if nothing
+    public String announcement() {
+        return announcement;
     }
 
     public Collection<SymbolBook> books() {

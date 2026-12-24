@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
+import mandatum.web.client.OrderInfo;
 import mandatum.web.view.Pager;
 
 import lombok.RequiredArgsConstructor;
@@ -24,10 +25,15 @@ public class HistoryController {
 
     @GetMapping("/trading/orders/{orderId}")
     String order(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, @RequestParam(defaultValue = "1") int page, Model model) {
+        return order(model, "/trading/orders/" + orderId, server.order(user.getToken(), orderId).orElseThrow(HistoryController::notFound), page);
+    }
+
+    // url: of the page. With a participant in the model, it is an admin who looks at the order
+    static String order(Model model, String url, OrderInfo details, int page) {
+        model.addAttribute("self", url);
         // Not "order", which is what the order form is filled with
-        var details = server.order(user.getToken(), orderId).orElseThrow(HistoryController::notFound);
         model.addAttribute("details", details);
-        model.addAttribute("history", Pager.of(details.events(), page, HISTORY_PAGE, p -> "/trading/orders/" + orderId + "?page=" + p));
+        model.addAttribute("history", Pager.of(details.events(), page, HISTORY_PAGE, p -> url + "?page=" + p));
         return "order";
     }
 

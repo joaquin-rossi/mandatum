@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${book.symbol})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('admin', true)}"></header>
+<main class="page" th:with="self=@{/admin/symbols/{s}(s=${book.symbol})}">
+    <div class="page-title">
+        <h1><a th:href="@{/admin}" class="crumb">Admin</a> / <span th:text="${book.symbol}">SPY</span></h1>
+        <div data-live="paused" data-topics="symbols"><span th:if="${book.paused}" class="paused">Paused</span></div>
+        <div class="title-actions" data-live="actions" data-topics="symbols">
+            <form th:if="${orders > 0}" th:action="${self + '/orders/cancel'}" method="post" th:data-confirm="'Cancel the open orders of every user in ' + ${book.symbol} + '?'">
+                <button type="submit" class="danger">Cancel all orders</button>
+            </form>
+            <form th:action="${self + '/paused'}" method="post">
+                <input type="hidden" name="paused" th:value="${!book.paused}">
+                <input type="hidden" name="back" th:value="${url}">
+                <button type="submit" th:text="${book.paused} ? 'Resume' : 'Pause'">Pause</button>
+            </form>
+            <a class="button" th:href="@{/market/{s}(s=${book.symbol})}">Market</a>
+        </div>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel" data-live="facts" data-timed="5">
+        <dl class="facts">
+            <div><dt>Open orders</dt><dd th:text="${@fmt.number(orders)}">12</dd></div>
+            <div><dt>Open buy</dt><dd th:text="${@fmt.number(openBuy)}">120</dd></div>
+            <div><dt>Open sell</dt><dd th:text="${@fmt.number(openSell)}">80</dd></div>
+            <div><dt>Last</dt><dd th:text="${@fmt.money(book.unit, book.lastTrade?.price)}">$502</dd></div>
+            <div><dt>Currency</dt><dd th:text="${book.unit.describe()}">USD ($)</dd></div>
+            <div><dt>Decimals</dt><dd th:text="${book.decimals}">2</dd></div>
+        </dl>
+    </section>
+
+    <section class="panel" data-live="participants" data-timed="5">
+        <div class="panel-head list-head">
+            <h2>Users <span class="count" th:text="${@fmt.number(count)}">3</span></h2>
+            <nav th:replace="~{fragments/layout :: pager(${pager}, 'users')}"></nav>
+        </div>
+        <table class="data positions">
+            <thead><tr><th>User</th><th class="num">Net</th><th class="num wide">Orders</th><th class="num">Open buy</th><th class="num">Open sell</th><th class="cancel-orders" aria-label="Actions"></th></tr></thead>
+            <tbody>
+            <tr th:each="p : ${participants}" th:data-key="${p.participant}">
+                <td><a th:href="@{/admin/users/{n}(n=${p.participant},symbol=${book.symbol})}" th:text="${p.participant}" th:title="${p.participant}">alice</a></td>
+                <td class="num" data-label="Net" th:classappend="${p.position > 0} ? 'bid' : (${p.position < 0} ? 'ask')" th:text="${p.position > 0 ? '+' : ''} + ${@fmt.number(p.position)}">+120</td>
+                <td class="num wide" th:text="${p.orders == 0} ? '–' : ${@fmt.number(p.orders)}">2</td>
+                <td class="num" data-label="Open buy" th:text="${p.openBuy == 0} ? '–' : ${@fmt.number(p.openBuy)}">50</td>
+                <td class="num" data-label="Open sell" th:text="${p.openSell == 0} ? '–' : ${@fmt.number(p.openSell)}">80</td>
+                <td class="actions">
+                    <form th:if="${p.orders > 0}" th:action="@{/admin/users/{n}/orders/cancel(n=${p.participant})}" method="post" th:data-confirm="'Cancel the open orders of ' + ${p.participant} + ' in ' + ${book.symbol} + '?'">
+                        <input type="hidden" name="symbol" th:value="${book.symbol}">
+                        <input type="hidden" name="back" th:value="${url}">
+                        <button type="submit" class="danger" th:aria-label="'Cancel the orders of ' + ${p.participant}">Cancel<span class="wide">&nbsp;orders</span></button>
+                    </form>
+                </td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(participants)}"><td colspan="5" class="empty">No users</td><td class="wide"></td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

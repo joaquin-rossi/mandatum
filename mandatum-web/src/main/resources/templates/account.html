@@ -6,9 +6,22 @@
 <main class="page">
     <div class="page-title">
         <h1>Account</h1>
-        <div class="title-actions"><a class="button" th:href="${docs}" target="_blank" rel="noopener">API documentation</a></div>
+        <div class="title-actions">
+            <button type="button" data-dialog="new-password" aria-haspopup="dialog">Change password</button>
+            <a class="button" th:href="${docs}" target="_blank" rel="noopener">API docs</a>
+        </div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section th:if="${user.trader}" class="panel">
+        <h2>Trades</h2>
+        <form class="download" method="get" th:action="@{/account/trades}" data-download="true">
+            <label>Day (UTC)
+                <input type="date" name="day" th:value="${today}" th:max="${today}" required>
+            </label>
+            <button type="submit">Download CSV</button>
+        </form>
+    </section>
 
     <section class="panel" data-live="tokens">
         <div class="panel-head list-head">
@@ -35,6 +48,25 @@
         </table>
     </section>
 
+    <!-- Open from the start if it was not changed -->
+    <dialog id="new-password" class="dialog" aria-labelledby="password-title" th:data-open="${passwordError != null}">
+        <form th:action="@{/account/password}" method="post" class="dialog-form">
+            <div class="dialog-title">
+                <h2 id="password-title">Change password</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <!-- For the password managers -->
+            <input type="text" name="username" th:value="${user.name}" autocomplete="username" hidden>
+            <label>Current password
+                <input type="password" name="current" autocomplete="current-password" required autofocus>
+            </label>
+            <label>New password
+                <input type="password" name="password" autocomplete="new-password" required>
+            </label>
+            <p th:if="${passwordError}" class="ask" role="alert" th:text="${passwordError}">The current password is wrong</p>
+            <button type="submit" class="primary">Change password</button>
+        </form>
+    </dialog>
     <!-- Open from the start if it was not created -->
     <dialog id="new-token" class="dialog" aria-labelledby="token-title" th:data-open="${tokenError != null}">
         <form th:action="@{/account/tokens}" method="post" class="dialog-form">

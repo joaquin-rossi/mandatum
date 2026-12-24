@@ -36,6 +36,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import mandatum.CancelReason;
 import mandatum.Currency;
 import mandatum.Candle;
+import mandatum.EventFilter;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
 import mandatum.HistoryGoneException;
@@ -213,11 +214,12 @@ class SqliteJournalTest {
         try (var exchange = Exchange.open(file)) {
             exchange.admin().createSymbol("SPY");
             exchange.admin().setPaused(true);
+            exchange.admin().setAnnouncement("Closed tomorrow");
         }
         try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
             var events = new ArrayList<ExchangeEvent>();
             exchange.subscribe(events::add);
-            assertEquals(List.of(new ExchangeEvent.ExchangeStatus(true), new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false)), events);
+            assertEquals(List.of(new ExchangeEvent.ExchangeStatus(true, "Closed tomorrow"), new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false)), events);
             assertEquals(RejectReason.EXCHANGE_PAUSED, alice.submit("SPY", order(BUY, 1, 1)).rejection());
             exchange.admin().setPaused(false);
             assertNull(alice.submit("SPY", order(BUY, 1, 1)).rejection());
@@ -420,7 +422,7 @@ class SqliteJournalTest {
             assertTrue(ofSymbol.size() > 20);
             pages.clear();
             while (pages.size() < ofSymbol.size()) {
-                pages.addAll(exchange.history().events("alice", "SPY", pages.isEmpty() ? Long.MAX_VALUE : pages.getLast().id(), 7));
+                pages.addAll(exchange.history().events("alice", EventFilter.in("SPY"), pages.isEmpty() ? Long.MAX_VALUE : pages.getLast().id(), 7));
             }
             assertEquals(ofSymbol, pages);
             var trades = exchange.history().trades("alice", "SPY", 10_000);
@@ -603,6 +605,24 @@ class SqliteJournalTest {
     }
 
     @Test
+    void upgradesFromTheVersionWithoutAnnouncements() throws Exception {
+        try (var exchange = open()) {
+            exchange.admin().setPaused(true);
+        }
+        execute(file, "ALTER TABLE exchange DROP COLUMN announcement", "PRAGMA user_version = 10");
+        execute(file, "UPDATE exchange SET paused = 1");
+
+        try (var exchange = open()) {
+            exchange.admin().setAnnouncement("Closed tomorrow");
+        }
+        try (var exchange = open()) {
+            var events = new ArrayList<ExchangeEvent>();
+            exchange.subscribe(events::add);
+            assertEquals(List.of(new ExchangeEvent.ExchangeStatus(true, "Closed tomorrow")), events);
+        }
+    }
+
+    @Test
     void upgradesFromTheVersionThatCouldNotPauseTheExchange() throws Exception {
         try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
             exchange.admin().createSymbol("SPY", 2, new Currency("EUR", "€"));
@@ -685,7 +705,7 @@ class SqliteJournalTest {
             assertEquals(trades.stream().mapToLong(t -> t.fill().price() * t.fill().qty()).sum(), candles.stream().mapToLong(Candle::turnover).sum());
             contents = contents(exchange);
         }
-        assertEquals(10, query(file, "PRAGMA user_version"));
+        assertEquals(11, query(file, "PRAGMA user_version"));
         assertEquals(List.of("2026-12-23.db", "2026-12-24.db"), historyFiles());
         assertFalse(Files.exists(dir.resolve("history.upgrading")));
         assertEquals(contents, contentsAfterReopening());

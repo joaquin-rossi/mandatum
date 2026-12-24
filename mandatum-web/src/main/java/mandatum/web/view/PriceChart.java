@@ -6,9 +6,15 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 
 import mandatum.web.client.Candle;
 import mandatum.web.client.ChartRange;
+import mandatum.web.client.MandatumClient;
+import mandatum.web.client.OwnTrade;
+import mandatum.web.client.TradeInfo;
 
 // The last price of each interval as a line, or its prices as candles, and the volume as bars. All are SVG paths in
 // a box as wide as the number of intervals and 100 high. change: from the first trade of the range to the last.
@@ -20,14 +26,17 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
     public record Candles(String up, String down, String idle) {}
     // An interval, from the first with trades; without trades, the price is the one before. In percentages;
     // right: whether it is on the right half
-    public record Point(Instant start, long open, long high, long low, long price, long qty, long turnover, long trades, double left, double width, double top, boolean right) {}
+    public record Point(Instant start, long open, long high, long low, long price, long qty, long turnover, long trades, double left, double width, double top, boolean right, Own own) {}
+    // What the user bought and sold in an interval, null if nothing. In percentages, as in the points
+    public record Own(Side bought, Side sold) {}
+    public record Side(long qty, BigDecimal averagePrice, double top) {}
     // labeled: not when the last price is written over it
     public record PriceTick(String price, double top, boolean labeled) {}
     public record TimeTick(Instant time, double left) {}
 
     private static final double BAR = 0.6, MARGIN = (1 - BAR) / 2;
 
-    public static PriceChart of(List<Candle> candles, ChartRange range, boolean asCandles, int decimals, Instant now) {
+    public static PriceChart of(List<Candle> candles, ChartRange range, boolean asCandles, int decimals, List<OwnTrade> ownTrades, Instant now) {
         var from = range.from(now);
         var times = times(range, from);
         if (candles.isEmpty()) {
@@ -38,11 +47,12 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
         long low = candles.stream().mapToLong(Candle::low).min().orElseThrow();
         long volume = candles.stream().mapToLong(Candle::qty).sum();
         long open = candles.getFirst().open(), last = candles.getLast().close();
-        var y = asCandles ? Scale.of(low, high)
-            : Scale.of(candles.stream().mapToLong(Candle::close).min().orElseThrow(), candles.stream().mapToLong(Candle::close).max().orElseThrow());
+        // The line only has the last price of each interval, where the user may have traded at others
+        var drawn = LongStream.concat(candles.stream().mapToLong(Candle::close), ownTrades.stream().mapToLong(t -> t.fill().price())).summaryStatistics();
+        var y = asCandles ? Scale.of(low, high) : Scale.of(drawn.getMin(), drawn.getMax());
         double topVolume = Rounding.up(candles.stream().mapToLong(Candle::qty).max().orElseThrow());
 
-        var points = points(candles, range, from, y);
+        var points = points(candles, range, from, y, own(ownTrades, range, y));
         int first = range.count() - points.size();
         var line = new StringBuilder("M" + first + "," + points.getFirst().top());
         var volumes = new StringBuilder();
@@ -62,7 +72,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
             points, y.ticks(last, decimals), times, last, y.top(last), Format.price((long) y.high, decimals).length());
     }
 
-    private static List<Point> points(List<Candle> candles, ChartRange range, Instant from, Scale y) {
+    private static List<Point> points(List<Candle> candles, ChartRange range, Instant from, Scale y, Map<Instant, Own> own) {
         double count = range.count();
         var points = new ArrayList<Point>();
         int next = 0;
@@ -75,9 +85,26 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
             long close = last.close();
             points.add(new Point(start, traded ? last.open() : close, traded ? last.high() : close, traded ? last.low() : close, close,
                 traded ? last.qty() : 0, traded ? last.turnover() : 0, traded ? last.trades() : 0,
-                round(i * 100 / count), round(100 / count), y.top(close), i >= count / 2));
+                round(i * 100 / count), round(100 / count), y.top(close), i >= count / 2, own.get(start)));
         }
         return points;
+    }
+
+    // Newest first. If there may be more, the last interval may not have all of its trades
+    private static Map<Instant, Own> own(List<OwnTrade> trades, ChartRange range, Scale y) {
+        var byStart = trades.stream().collect(Collectors.groupingBy(t -> range.start(t.time())));
+        if (trades.size() == MandatumClient.MAX_OWN_TRADES) byStart.remove(range.start(trades.getLast().time()));
+        return byStart.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> new Own(side(e.getValue(), "BUY", y), side(e.getValue(), "SELL", y))));
+    }
+
+    private static Side side(List<OwnTrade> trades, String side, Scale y) {
+        var own = trades.stream().filter(t -> t.side().equals(side)).map(OwnTrade::fill).toList();
+        if (own.isEmpty()) return null;
+        long qty = own.stream().mapToLong(TradeInfo.Fill::qty).sum();
+        var value = own.stream().map(f -> BigDecimal.valueOf(f.price()).multiply(BigDecimal.valueOf(f.qty()))).reduce(BigDecimal.ZERO, BigDecimal::add);
+        var average = value.divide(BigDecimal.valueOf(qty), 2, RoundingMode.HALF_UP);
+        // They may be newer than the candles
+        return new Side(qty, average, Math.clamp(y.top(average.doubleValue()), 0, 100));
     }
 
     // A body from the open to the close, and a line to the highest price and another to the lowest

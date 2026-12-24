@@ -7,9 +7,11 @@
     <link rel="icon" type="image/svg+xml" th:href="@{/img/icon.svg}">
     <link rel="stylesheet" th:href="@{/css/main.css}">
     <script defer th:src="@{/js/live.js}"></script>
+    <script defer th:src="@{/js/keys.js}"></script>
 </head>
 <body>
-<header th:fragment="header(active, live)" class="topbar">
+<th:block th:fragment="header(active, live)">
+<header class="topbar">
     <div class="topbar-inner">
         <a class="brand" th:href="@{/}">Mandatum</a>
         <nav aria-label="Main">
@@ -31,6 +33,9 @@
         </div>
     </div>
 </header>
+<!-- At the bottom of the screen, over the end of the page. Not in the error page, which does not change -->
+<div th:if="${active != ''}" class="announcement" data-live="announcement" role="status"><p th:if="${announcement}" th:text="${announcement}">The exchange closes at 18:00</p></div>
+</th:block>
 <!-- In the server's time zone; live.js changes it to the browser's -->
 <time th:fragment="local-time(at)" th:datetime="${at}" th:title="${@fmt.dateTime(at)}" th:text="${@fmt.when(at)}">10:00:00</time>
 <!-- Floating over the page, so showing them does not move the layout -->

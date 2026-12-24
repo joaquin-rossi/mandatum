@@ -1,5 +1,8 @@
 package mandatum.web.controller;
 
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -11,6 +14,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import jakarta.servlet.http.HttpServletResponse;
 
 import mandatum.web.WebProperties;
 import mandatum.web.WebUser;
@@ -42,9 +47,32 @@ public class AccountController {
         var page = Pager.of(all, tokens, TOKENS_PAGE, p -> Pager.url("/account", Pager.param("tokens", p)));
         model.addAttribute("tokens", page.items());
         model.addAttribute("tokensPager", page.pager());
+        model.addAttribute("today", LocalDate.now(ZoneOffset.UTC));
         model.addAttribute("docs", properties.publicUrl().resolve("/swagger-ui.html"));
         model.addAttribute("unavailable", unavailable);
         return "account";
+    }
+
+    // Null once the file is sent
+    @GetMapping("/trades")
+    String trades(@AuthenticationPrincipal WebUser user, @RequestParam LocalDate day, HttpServletResponse response, RedirectAttributes redirect) throws IOException {
+        try (var trades = client.ownTrades(user.getToken(), day)) {
+            return AdminController.send(trades, day, response);
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+            return "redirect:/account";
+        }
+    }
+
+    @PostMapping("/password")
+    String changePassword(@AuthenticationPrincipal WebUser user, @RequestParam String current, @RequestParam String password, RedirectAttributes redirect) {
+        try {
+            client.changePassword(user.getToken(), current, password);
+            redirect.addFlashAttribute("message", "Password changed");
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("passwordError", e.getMessage());
+        }
+        return "redirect:/account";
     }
 
     @PostMapping("/tokens")

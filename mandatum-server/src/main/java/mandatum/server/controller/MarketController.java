@@ -39,7 +39,7 @@ public class MarketController {
     private final Exchange exchange;
     private final Sse.Streams streams;
 
-    @Operation(summary = "The symbols, and the changes in them", description = "Starts with an ExchangeStatus, which tells if the whole exchange is paused, and a SymbolCreated per symbol, with its decimals and its currency. Then ExchangeStatus, SymbolCreated, DecimalsChanged, CurrencyChanged and PausedChanged")
+    @Operation(summary = "The symbols, and the changes in them", description = "Starts with an ExchangeStatus, which tells if the whole exchange is paused and what it announces, if anything, and a SymbolCreated per symbol, with its decimals and its currency. Then ExchangeStatus, SymbolCreated, DecimalsChanged, CurrencyChanged and PausedChanged")
     @GetMapping(path = "/exchange/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter exchangeEvents(Authentication authentication) {
         return streams.<ExchangeEvent>open(authentication, exchange::subscribe);

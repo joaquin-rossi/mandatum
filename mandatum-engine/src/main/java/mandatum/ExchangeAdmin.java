@@ -25,10 +25,16 @@ public interface ExchangeAdmin {
     // While the exchange is paused every symbol rejects new orders. Each one keeps its own pause for when it is resumed.
     void setPaused(boolean paused);
 
+    // What everybody has to know, as text; null to remove it
+    void setAnnouncement(String announcement);
+
     // The orders of a participant, who is told that the exchange canceled them. False if it is not open
     boolean cancel(String participant, String symbol, long orderId);
 
     List<Long> cancelAll(String participant);
 
     List<Long> cancelAll(String participant, String symbol);
+
+    // The orders of every participant in a symbol, as one operation
+    List<Long> clear(String symbol);
 }

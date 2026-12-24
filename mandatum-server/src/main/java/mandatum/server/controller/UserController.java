@@ -28,7 +28,6 @@ import mandatum.TraderEvent;
 import mandatum.server.AdminActions;
 import mandatum.server.AdminActions.Type;
 import mandatum.server.Users;
-import mandatum.server.token.TokenAuthentication;
 import mandatum.server.token.Tokens;
 
 import lombok.RequiredArgsConstructor;
@@ -80,9 +79,7 @@ public class UserController {
         if (request.disabled() != null && request.disabled() && name.equals(principal.getName())) throw problem(HttpStatus.CONFLICT, "You cannot disable yourself");
         if (request.password() != null) {
             users.setPassword(name, request.password());
-            // Not the one that asks for it, which may be of the same user
-            var current = principal instanceof TokenAuthentication t ? t.token().id() : null;
-            tokens.of(name).stream().filter(t -> t.isSession() && !t.id().equals(current)).forEach(t -> tokens.revoke(t.id()));
+            tokens.endSessions(name, principal);
             actions.add(principal.getName(), Type.PASSWORD_CHANGED, name, null);
         }
         if (request.disabled() != null && request.disabled() != user.disabled()) {
@@ -112,8 +109,9 @@ public class UserController {
     @GetMapping("/{name}/activity")
     @Operation(summary = "As in /activity")
     public List<HistoryController.ChangeResponse> activity(@PathVariable String name, @RequestParam(defaultValue = "50") int limit, @RequestParam(required = false) Long before,
-                                                           @RequestParam(required = false) Long after, @RequestParam(required = false) String symbol) {
-        return histories.activity(limit, before, after, symbol, as(name));
+                                                           @RequestParam(required = false) Long after, @RequestParam(required = false) String symbol,
+                                                           @RequestParam(required = false) List<String> types) {
+        return histories.activity(limit, before, after, symbol, types, as(name));
     }
 
     @DeleteMapping("/{name}/orders")
@@ -140,7 +138,7 @@ public class UserController {
         return () -> name;
     }
 
-    private static String orders(int count) {
+    static String orders(int count) {
         return count + (count == 1 ? " order" : " orders");
     }
 

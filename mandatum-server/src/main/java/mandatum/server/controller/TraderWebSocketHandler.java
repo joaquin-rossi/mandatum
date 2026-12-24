@@ -23,7 +23,7 @@ import mandatum.Side;
 import mandatum.TraderConnection;
 import mandatum.server.Connections;
 import mandatum.server.EventJson;
-import mandatum.server.OrderRate;
+import mandatum.server.OrderLoad;
 import mandatum.server.Outbox;
 
 import lombok.RequiredArgsConstructor;
@@ -69,7 +69,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
     private final JsonMapper mapper;
     private final EventJson json;
     private final Connections connections;
-    private final OrderRate orderRate;
+    private final OrderLoad load;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
@@ -118,9 +118,8 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         try {
             switch (command) {
                 case Submit s -> {
-                    orderRate.count();
                     var order = new OrderRequest(s.symbol(), s.side(), s.qty(), s.price(), s.canTake(), s.canMake(), s.minFill(), s.expiresAt(), s.trigger()).order();
-                    out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order).orderId()));
+                    out.add(new SubmitResult(s.requestId(), load.measure(() -> connection.submit(s.symbol(), order)).orderId()));
                 }
                 case Cancel c -> out.add(new CancelResult(c.requestId(), connection.cancel(c.symbol(), c.orderId())));
                 case CancelAll c -> out.add(new CancelAllResult(c.requestId(), c.symbol() == null ? connection.cancelAll() : connection.cancelAll(c.symbol())));

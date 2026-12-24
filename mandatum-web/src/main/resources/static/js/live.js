@@ -24,8 +24,9 @@
     // Once a form is sent, stop: another request could take the message meant for the next page
     addEventListener('submit', e => {
         if (e.target.dataset.swap) return e.preventDefault();
-        const { confirm: question } = e.target.dataset;
+        const { confirm: question, download } = e.target.dataset;
         if (question && !confirm(question)) return e.preventDefault();
+        if (download) return;
         leaving = true;
         sessionStorage.scroll = `${scrollY} ${location.pathname}`;
     });

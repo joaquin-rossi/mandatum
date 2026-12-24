@@ -10,11 +10,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import mandatum.Candle;
+import mandatum.EventFilter;
 import mandatum.ExchangeHistory;
 import mandatum.OrderDetails;
+import mandatum.OwnTrade;
 import mandatum.Position;
+import mandatum.Side;
+import mandatum.SymbolParticipant;
 import mandatum.TradeDetails;
 import mandatum.TradeReport;
 import mandatum.TraderEvent;
@@ -86,12 +91,30 @@ class MemoryHistory implements ExchangeHistory {
     }
 
     @Override
+    public Optional<String> participant(long orderId) {
+        return Optional.ofNullable(orders.get(orderId)).map(OrderHistory::getParticipant);
+    }
+
+    @Override
     public List<TraderEvent.Open> openOrders(String participant) {
         return orders.values().stream()
             .filter(o -> o.belongsTo(participant))
             .flatMap(o -> o.open().stream())
             .sorted(Comparator.comparingLong(TraderEvent.Open::orderId))
             .toList();
+    }
+
+    @Override
+    public List<SymbolParticipant> participants(String symbol) {
+        var names = Stream.concat(positions.keySet().stream(), orders.values().stream().map(OrderHistory::getParticipant)).distinct().sorted();
+        return names.map(name -> {
+            var open = openOrders(name).stream().filter(o -> o.symbol().equals(symbol)).toList();
+            return new SymbolParticipant(name, open.size(), left(open, Side.BUY), left(open, Side.SELL), positions.getOrDefault(name, Map.of()).getOrDefault(symbol, 0L));
+        }).filter(p -> p.orders() > 0 || p.position() != 0).toList();
+    }
+
+    private static long left(List<TraderEvent.Open> orders, Side side) {
+        return orders.stream().filter(o -> o.order().side() == side).mapToLong(o -> o.order().qty()).sum();
     }
 
     @Override
@@ -106,6 +129,30 @@ class MemoryHistory implements ExchangeHistory {
     @Override
     public Optional<TradeDetails> trade(String participant, long tradeId) {
         return Optional.ofNullable(trades.get(tradeId)).map(t -> t.match().details(t.time(), participant));
+    }
+
+    @Override
+    public Optional<TradeReport> trade(long tradeId) {
+        return Optional.ofNullable(trades.get(tradeId)).map(t -> t.match().report(t.time()));
+    }
+
+    @Override
+    public List<OwnTrade> ownTrades(String participant, String symbol, Instant from, int limit) {
+        return last(tradesBySymbol, symbol, Integer.MAX_VALUE).stream()
+            .map(trades::get)
+            .filter(t -> has(t, participant) && !t.time().isBefore(from))
+            .limit(limit)
+            .map(t -> t.match().own(t.time(), participant))
+            .toList();
+    }
+
+    @Override
+    public void ownTrades(String participant, LocalDate day, Consumer<OwnTrade> consumer) {
+        of(day).filter(t -> has(t, participant)).forEach(t -> consumer.accept(t.match().own(t.time(), participant)));
+    }
+
+    private static boolean has(TradeHistory trade, String participant) {
+        return Stream.of(trade.match().maker(), trade.match().taker()).anyMatch(o -> o.participant().equals(participant));
     }
 
     @Override
@@ -127,9 +174,9 @@ class MemoryHistory implements ExchangeHistory {
     }
 
     @Override
-    public List<OrderDetails.Change> events(String participant, String symbol, long before, int limit) {
+    public List<OrderDetails.Change> events(String participant, EventFilter filter, long before, int limit) {
         return last(eventsByParticipant, participant, Integer.MAX_VALUE).stream()
-            .filter(c -> c.id() < before && (symbol == null || c.event().symbol().equals(symbol)))
+            .filter(c -> c.id() < before && filter.includes(c.event()))
             .limit(limit)
             .toList();
     }
@@ -145,9 +192,12 @@ class MemoryHistory implements ExchangeHistory {
 
     @Override
     public void trades(LocalDate day, Consumer<TradeReport> consumer) {
-        trades.values().stream()
+        of(day).forEach(t -> consumer.accept(t.match().report(t.time())));
+    }
+
+    private Stream<TradeHistory> of(LocalDate day) {
+        return trades.values().stream()
             .filter(t -> HistoryWriter.day(t.time()).equals(day))
-            .sorted(Comparator.comparingLong(t -> t.match().tradeId()))
-            .forEach(t -> consumer.accept(t.match().report(t.time())));
+            .sorted(Comparator.comparingLong(t -> t.match().tradeId()));
     }
 }

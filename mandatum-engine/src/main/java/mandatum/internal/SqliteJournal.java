@@ -31,7 +31,7 @@ import mandatum.ExchangeHistory;
 // cut is taken from the history.
 // After a failed write no more operations are accepted.
 class SqliteJournal implements Journal {
-    private static final int VERSION = 10;
+    private static final int VERSION = 11;
     // The first one with the history apart
     private static final int HISTORY_VERSION = 7;
     private static final int MAX_BATCH = 1_000;
@@ -261,6 +261,8 @@ class SqliteJournal implements Journal {
             statement.execute("BEGIN IMMEDIATE");
             if (version == 7) upgradeOrders(connection);
             if (version <= 8) addCurrency(statement);
+            // Before it, the table was not there
+            if (version == 10) statement.execute("ALTER TABLE exchange ADD COLUMN announcement TEXT");
             createTables(connection);
             statement.execute("PRAGMA user_version = " + VERSION);
             statement.execute("COMMIT");

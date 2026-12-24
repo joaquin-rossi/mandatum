@@ -29,9 +29,10 @@ class StateTables {
         )""",
         """
         CREATE TABLE IF NOT EXISTS exchange (
-            paused INTEGER NOT NULL
+            paused INTEGER NOT NULL,
+            announcement TEXT
         )""",
-        "INSERT INTO exchange SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM exchange)",
+        "INSERT INTO exchange (paused) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM exchange)",
         // Those on the book, and those waiting for their trigger. position: when it got there, which gives its priority
         // among the orders at its price
         """
@@ -79,7 +80,7 @@ class StateTables {
     private long nextTradeId;
 
     StateTables(Connection connection) throws SQLException {
-        updateExchange = connection.prepareStatement("UPDATE exchange SET paused = ?");
+        updateExchange = connection.prepareStatement("UPDATE exchange SET paused = ?, announcement = ?");
         addSymbol = connection.prepareStatement("INSERT INTO symbol (name, decimals, currency, currency_sign) VALUES (?, ?, ?, ?)");
         updateDecimals = connection.prepareStatement("UPDATE symbol SET decimals = ? WHERE name = ?");
         updateCurrency = connection.prepareStatement("UPDATE symbol SET currency = ?, currency_sign = ? WHERE name = ?");
@@ -110,6 +111,7 @@ class StateTables {
         switch (entry.update()) {
             case ExchangeUpdate.ExchangeStatus e -> {
                 updateExchange.setBoolean(1, e.paused());
+                updateExchange.setString(2, e.announcement());
                 updateOne(updateExchange);
             }
             case ExchangeUpdate.SymbolCreated s -> {
@@ -241,13 +243,13 @@ class StateTables {
     }
 
     Journal.State read(Connection connection) throws SQLException {
-        boolean paused;
+        ExchangeUpdate.ExchangeStatus exchange;
         var symbols = new ArrayList<ExchangeUpdate.SymbolCreated>();
         var lastPrices = new HashMap<String, Long>();
         var orders = new ArrayList<BookEvent.Opened>();
         try (var statement = connection.createStatement()) {
-            try (var row = statement.executeQuery("SELECT paused FROM exchange")) {
-                paused = row.getBoolean(1);
+            try (var row = statement.executeQuery("SELECT * FROM exchange")) {
+                exchange = new ExchangeUpdate.ExchangeStatus(row.getBoolean("paused"), row.getString("announcement"));
             }
             try (var row = statement.executeQuery("SELECT * FROM symbol ORDER BY position")) {
                 while (row.next()) {
@@ -260,6 +262,6 @@ class StateTables {
                 while (row.next()) orders.add(order(row));
             }
         }
-        return new Journal.State(paused, symbols, lastPrices, orders, nextOrderId, nextTradeId);
+        return new Journal.State(exchange, symbols, lastPrices, orders, nextOrderId, nextTradeId);
     }
 }

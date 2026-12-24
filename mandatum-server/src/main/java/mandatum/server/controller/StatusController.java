@@ -20,7 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import mandatum.server.Connections;
 import mandatum.server.MandatumProperties;
-import mandatum.server.OrderRate;
+import mandatum.server.OrderLoad;
 
 import lombok.RequiredArgsConstructor;
 
@@ -43,7 +43,7 @@ public class StatusController {
 
     private final MandatumProperties properties;
     private final Connections connections;
-    private final OrderRate orderRate;
+    private final OrderLoad load;
 
     @GetMapping("/admin/status")
     @Operation(summary = "How much the server is doing, and what its data takes on disk")
@@ -59,8 +59,14 @@ public class StatusController {
             }
         }
         long stateBytes = list(state.getParent()).stream().filter(f -> f.getFileName().toString().startsWith(state.getFileName().toString())).mapToLong(StatusController::size).sum();
-        return new Status(orderRate.perSecond(), connections.streams(), connections.webSockets(), stateBytes, Files.getFileStore(state).getUsableSpace(),
+        return new Status(load.perSecond(), connections.streams(), connections.webSockets(), stateBytes, Files.getFileStore(state).getUsableSpace(),
             days.entrySet().stream().map(d -> new Day(d.getKey(), d.getValue())).toList());
+    }
+
+    @GetMapping("/admin/load")
+    @Operation(summary = "The orders of the last hour", description = "Every 30 seconds, oldest first, since the server started: how many were sent, and how long they took until they were recorded")
+    public List<OrderLoad.Interval> load() {
+        return load.lastHour();
     }
 
     private static List<Path> list(Path dir) throws IOException {

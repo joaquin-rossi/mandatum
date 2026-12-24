@@ -14,14 +14,21 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import mandatum.Candle;
+import mandatum.EventFilter;
 import mandatum.ExchangeHistory;
 import mandatum.HistoryGoneException;
 import mandatum.OrderDetails;
+import mandatum.OwnTrade;
 import mandatum.Position;
+import mandatum.SymbolParticipant;
 import mandatum.TradeDetails;
 import mandatum.TradeReport;
 import mandatum.TraderEvent;
@@ -44,16 +51,39 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     private static final String CANDLES = "SELECT * FROM candle WHERE symbol = ? AND minute >= ? ORDER BY minute";
     // With the column that has the participant
     private static final String EVENTS = "WHERE %s = (SELECT id FROM name WHERE name = ?) AND seq < ? ORDER BY seq DESC LIMIT ?";
-    private static final String SYMBOL_EVENTS = EVENTS.replace("ORDER BY", "AND symbol = (SELECT id FROM name WHERE name = ?) ORDER BY");
+    private static final String IN_SYMBOL = "AND symbol = (SELECT id FROM name WHERE name = ?) ";
+    private static final String OWN_TRADES = "WHERE %s = (SELECT id FROM name WHERE name = ?) " + IN_SYMBOL + "AND time >= ? ORDER BY seq DESC LIMIT ?";
+    private static final String DAY_TRADES = "WHERE taker = (SELECT id FROM name WHERE name = ?) OR maker = (SELECT id FROM name WHERE name = ?) ORDER BY trade_id";
+    private static final String PARTICIPANTS = """
+        SELECT participant, sum(orders) AS orders, sum(buy) AS buy, sum(sell) AS sell, sum(position) AS position FROM (
+            SELECT participant, 1 AS orders, iif(side = 'BUY', remaining, 0) AS buy, iif(side = 'SELL', remaining, 0) AS sell, 0 AS position
+            FROM open_order WHERE symbol = ?
+            UNION ALL
+            SELECT participant, 0, 0, 0, qty FROM position WHERE symbol = ? AND qty <> 0
+        ) GROUP BY participant ORDER BY participant""";
     private static final String EVENTS_AFTER = "WHERE %s = (SELECT id FROM name WHERE name = ?) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?";
 
-    private record Source(String select, String participant, HistoryTables.RowReader reader) {}
+    private static final Set<Class<? extends TraderEvent>> REJECTIONS = Set.of(TraderEvent.CancelRejected.class, TraderEvent.ReduceRejected.class, TraderEvent.ReplaceRejected.class);
+
+    // types: those of the events it has
+    private record Source(String select, String participant, HistoryTables.RowReader reader, Set<Class<? extends TraderEvent>> types) {
+        // To be added to a query, to only get those types. Null if it has none of them
+        String only(Set<Class<? extends TraderEvent>> wanted) {
+            var own = wanted.isEmpty() ? types : types.stream().filter(wanted::contains).collect(Collectors.toSet());
+            if (own.isEmpty()) return null;
+            if (own.equals(types)) return "";
+            if (own.equals(REJECTIONS)) return "AND " + HistoryTables.CHANGE_REJECTED + " ";
+            if (select.equals(HistoryTables.ORDERS)) return own.contains(TraderEvent.Rejected.class) ? "AND " + HistoryTables.REJECTED + " " : "AND rejection IS NULL ";
+            return own.stream().map(t -> "'" + t.getSimpleName() + "'").sorted().collect(Collectors.joining(", ", "AND type IN (", ") "));
+        }
+    }
 
     private static final List<Source> SOURCES = List.of(
-        new Source(HistoryTables.ORDERS, "participant", HistoryTables::order),
-        new Source(HistoryTables.TRADES, "taker", HistoryTables::trade),
-        new Source(HistoryTables.TRADES, "maker", HistoryTables::trade),
-        new Source(HistoryTables.CHANGES, "participant", HistoryTables::change));
+        new Source(HistoryTables.ORDERS, "participant", HistoryTables::order, Set.of(TraderEvent.Submitted.class, TraderEvent.Rejected.class)),
+        new Source(HistoryTables.TRADES, "taker", HistoryTables::trade, Set.of(TraderEvent.Filled.class)),
+        new Source(HistoryTables.TRADES, "maker", HistoryTables::trade, Set.of(TraderEvent.Filled.class)),
+        new Source(HistoryTables.CHANGES, "participant", HistoryTables::change, Set.of(TraderEvent.Triggered.class, TraderEvent.Reduced.class, TraderEvent.Replaced.class,
+            TraderEvent.Canceled.class, TraderEvent.CancelRejected.class, TraderEvent.ReduceRejected.class, TraderEvent.ReplaceRejected.class)));
 
     private final Connection state;
     private final Path dir;
@@ -96,6 +126,14 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     }
 
     @Override
+    public Optional<String> participant(long orderId) {
+        return days.withOrder(orderId).stream()
+            .flatMap(day -> events(day, HistoryTables.ORDERS + "WHERE order_id = ?", HistoryTables::order, orderId).stream())
+            .map(r -> r.event() instanceof BookEvent.Submitted e ? e.participant() : ((BookEvent.Rejected) r.event()).participant())
+            .findFirst();
+    }
+
+    @Override
     public List<TraderEvent.Open> openOrders(String participant) {
         return queryState("SELECT * FROM open_order WHERE participant = ? ORDER BY order_id", rows -> {
             var open = new ArrayList<TraderEvent.Open>();
@@ -113,11 +151,45 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     }
 
     @Override
+    public List<SymbolParticipant> participants(String symbol) {
+        return queryState(PARTICIPANTS, rows -> {
+            var participants = new ArrayList<SymbolParticipant>();
+            while (rows.next()) {
+                participants.add(new SymbolParticipant(rows.getString("participant"), rows.getLong("orders"), rows.getLong("buy"), rows.getLong("sell"), rows.getLong("position")));
+            }
+            return participants;
+        }, symbol, symbol);
+    }
+
+    @Override
     public Optional<TradeDetails> trade(String participant, long tradeId) {
+        return recordedTrade(tradeId).map(r -> details(r, participant));
+    }
+
+    @Override
+    public Optional<TradeReport> trade(long tradeId) {
+        return recordedTrade(tradeId).map(r -> ((BookEvent.Matched) r.event()).report(r.time()));
+    }
+
+    private Optional<Recorded> recordedTrade(long tradeId) {
         return days.withTrade(tradeId).stream()
             .flatMap(day -> events(day, HistoryTables.TRADES + "WHERE trade_id = ?", HistoryTables::trade, tradeId).stream())
-            .map(r -> details(r, participant))
             .findFirst();
+    }
+
+    @Override
+    public List<OwnTrade> ownTrades(String participant, String symbol, Instant from, int limit) {
+        var trades = new ArrayList<OwnTrade>();
+        for (var day : days.from(HistoryWriter.day(from)).reversed()) {
+            int missing = limit - trades.size();
+            if (missing == 0) break;
+            Stream.of("taker", "maker")
+                .flatMap(p -> events(day, HistoryTables.TRADES + OWN_TRADES.formatted(p), HistoryTables::trade, participant, symbol, HistoryTables.micros(from), missing).stream())
+                .sorted(Comparator.comparingLong(Recorded::seq).reversed())
+                .limit(missing)
+                .forEach(r -> trades.add(((BookEvent.Matched) r.event()).own(r.time(), participant)));
+        }
+        return trades;
     }
 
     @Override
@@ -158,13 +230,14 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     }
 
     @Override
-    public List<OrderDetails.Change> events(String participant, String symbol, long before, int limit) {
+    public List<OrderDetails.Change> events(String participant, EventFilter filter, long before, int limit) {
         long end = Math.min(before, lastSeq() + 1);
         var changes = new ArrayList<OrderDetails.Change>();
         for (var day : days.before(end)) {
             int missing = limit - changes.size();
             if (missing == 0) break;
-            var events = symbol == null ? merged(day, EVENTS, missing, participant, end) : merged(day, SYMBOL_EVENTS, missing, participant, end, symbol);
+            var events = filter.symbol() == null ? merged(day, EVENTS, filter.types(), missing, participant, end)
+                : merged(day, EVENTS.replace("ORDER BY", IN_SYMBOL + "ORDER BY"), filter.types(), missing, participant, end, filter.symbol());
             events.descendingMap().values().stream()
                 .flatMap(r -> changes(r, participant).reversed().stream())
                 .limit(missing)
@@ -182,7 +255,7 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
             int missing = limit - changes.size();
             if (missing <= 0) break;
             checkExists(day);
-            merged(day, EVENTS_AFTER, missing, participant, after, last).values().stream()
+            merged(day, EVENTS_AFTER, Set.of(), missing, participant, after, last).values().stream()
                 .limit(missing)
                 .flatMap(r -> changes(r, participant).stream())
                 .forEach(changes::add);
@@ -199,12 +272,13 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     }
 
     // By seq. Each source stops at the limit by itself, instead of sorting everything the participant ever did
-    private TreeMap<Long, Recorded> merged(LocalDate day, String condition, int limit, Object... params) {
+    private TreeMap<Long, Recorded> merged(LocalDate day, String condition, Set<Class<? extends TraderEvent>> types, int limit, Object... params) {
         var merged = new TreeMap<Long, Recorded>();
         var all = Arrays.copyOf(params, params.length + 1);
         all[params.length] = limit;
         for (var s : SOURCES) {
-            events(day, s.select() + condition.formatted(s.participant()), s.reader(), all).forEach(r -> merged.put(r.seq(), r));
+            var only = s.only(types);
+            if (only != null) events(day, s.select() + condition.formatted(s.participant()).replace("ORDER BY", only + "ORDER BY"), s.reader(), all).forEach(r -> merged.put(r.seq(), r));
         }
         return merged;
     }
@@ -213,16 +287,25 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
         return traderEvents(r.event(), participant).stream().map(e -> new OrderDetails.Change(r.seq(), r.time(), e)).toList();
     }
 
-    // With its own connection, as it may take long
     @Override
     public void trades(LocalDate day, Consumer<TradeReport> consumer) {
+        eachTrade(day, "ORDER BY trade_id", (time, trade) -> consumer.accept(trade.report(time)));
+    }
+
+    @Override
+    public void ownTrades(String participant, LocalDate day, Consumer<OwnTrade> consumer) {
+        eachTrade(day, DAY_TRADES, (time, trade) -> consumer.accept(trade.own(time, participant)), participant, participant);
+    }
+
+    // With its own connection, as it may take long
+    private void eachTrade(LocalDate day, String condition, BiConsumer<Instant, BookEvent.Matched> consumer, Object... params) {
         if (!days.contains(day)) return;
         checkExists(day);
         try (var connection = SqliteJournal.connectReader(HistoryWriter.file(dir, day))) {
-            query(connection, HistoryTables.TRADES + "ORDER BY trade_id", rows -> {
-                while (rows.next()) consumer.accept(HistoryTables.trade(rows).report(HistoryTables.time(rows.getLong("time"))));
+            query(connection, HistoryTables.TRADES + condition, rows -> {
+                while (rows.next()) consumer.accept(HistoryTables.time(rows.getLong("time")), HistoryTables.trade(rows));
                 return null;
-            });
+            }, params);
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot read the history of " + day, e);
         }

@@ -10,11 +10,13 @@ import mandatum.OrderDetails.Status;
 import mandatum.TraderEvent;
 
 import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 // Written by one thread and read by any other.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class OrderHistory {
+    @Getter
     private final String participant;
     private final long orderId;
     private final String symbol;

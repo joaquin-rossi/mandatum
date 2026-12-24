@@ -14,11 +14,11 @@ interface Journal extends AutoCloseable {
     // The events of one operation, which are recovered all together or not at all; or a change to the exchange or a symbol, null if there is none
     record Entry(Instant time, ExchangeUpdate update, List<BookEvent> events) {}
 
-    // What the exchange needs to go on: whether it is paused, the symbols and open orders, each in their original order, the prices of the last
+    // What the exchange needs to go on: its status, the symbols and open orders, each in their original order, the prices of the last
     // trades, and the next ids
-    record State(boolean paused, List<ExchangeUpdate.SymbolCreated> symbols, Map<String, Long> lastPrices, List<BookEvent.Opened> openOrders,
+    record State(ExchangeUpdate.ExchangeStatus exchange, List<ExchangeUpdate.SymbolCreated> symbols, Map<String, Long> lastPrices, List<BookEvent.Opened> openOrders,
                  long nextOrderId, long nextTradeId) {
-        static final State EMPTY = new State(false, List.of(), Map.of(), List.of(), 0, 0);
+        static final State EMPTY = new State(new ExchangeUpdate.ExchangeStatus(false, null), List.of(), Map.of(), List.of(), 0, 0);
     }
 
     State recovered();

@@ -45,6 +45,7 @@ class ExchangeImpl implements Exchange {
     private final Map<String, Integer> decimals = new LinkedHashMap<>();
     private final Map<String, Currency> currencies = new HashMap<>();
     private volatile boolean paused;
+    private String announcement;
     private final AtomicLong nextOrderId = new AtomicLong();
     private final AtomicLong nextTradeId = new AtomicLong();
     private final EventTraderView traderView = new EventTraderView();
@@ -89,7 +90,8 @@ class ExchangeImpl implements Exchange {
     }
 
     private void restore(Journal.State state) {
-        paused = state.paused();
+        paused = state.exchange().paused();
+        announcement = state.exchange().announcement();
         for (var s : state.symbols()) addBook(s.symbol(), s.decimals(), s.currency()).setPaused(s.paused());
         state.lastPrices().forEach((symbol, price) -> getBook(symbol).restore(price));
         for (var order : state.openOrders()) getBook(order.symbol()).restore(order);
@@ -166,6 +168,11 @@ class ExchangeImpl implements Exchange {
         await(changePaused(paused));
     }
 
+    void setAnnouncement(String announcement) {
+        journal.check();
+        await(changeAnnouncement(announcement));
+    }
+
     private static void checkDecimals(int decimals) {
         if (decimals < 0 || decimals > MAX_DECIMALS) throw new IllegalArgumentException("The decimals must be from 0 to " + MAX_DECIMALS);
     }
@@ -199,8 +206,14 @@ class ExchangeImpl implements Exchange {
     private CompletableFuture<Void> changePaused(boolean paused) {
         return holding(symbols.values().iterator(), () -> {
             this.paused = paused;
-            return publish(new ExchangeUpdate.ExchangeStatus(paused));
+            return publish(new ExchangeUpdate.ExchangeStatus(paused, announcement));
         });
+    }
+
+    synchronized
+    private CompletableFuture<Void> changeAnnouncement(String announcement) {
+        this.announcement = announcement;
+        return publish(new ExchangeUpdate.ExchangeStatus(paused, announcement));
     }
 
     private static <T> T holding(Iterator<Book> books, Supplier<T> action) {
@@ -254,8 +267,8 @@ class ExchangeImpl implements Exchange {
         synchronized (this) {
             var created = decimals.entrySet().stream()
                 .map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue(), currencies.get(s.getKey()), getBook(s.getKey()).isPaused())).toList();
-            boolean paused = this.paused;
-            started = inOrder(seq -> exchangeView.start(listener, paused, created));
+            var status = new ExchangeUpdate.ExchangeStatus(paused, announcement);
+            started = inOrder(seq -> exchangeView.start(listener, status, created));
         }
         await(started);
         return listener;
@@ -324,6 +337,13 @@ class ExchangeImpl implements Exchange {
 
     List<Long> cancelAll(String participant, String symbol, CancelReason reason) {
         return cancelAll(participant, List.of(getBook(symbol)), reason);
+    }
+
+    List<Long> clear(String symbol, CancelReason reason) {
+        journal.check();
+        var cancellation = getBook(symbol).clear(reason);
+        await(cancellation.recorded());
+        return cancellation.orderIds();
     }
 
     private List<Long> cancelAll(String participant, List<Book> books, CancelReason reason) {

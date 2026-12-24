@@ -1,6 +1,8 @@
 package mandatum.web.controller;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -20,6 +22,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
 import mandatum.web.client.MarketData;
+import mandatum.web.view.LoadChart;
 import mandatum.web.view.Pager;
 
 import lombok.RequiredArgsConstructor;
@@ -53,10 +56,12 @@ public class AdminController {
         List<MandatumClient.Account> accounts = List.of();
         List<MandatumClient.AdminAction> actions = List.of();
         MandatumClient.Status status = null;
+        List<MandatumClient.LoadInterval> load = List.of();
         var unavailable = market.unavailable();
         try {
             accounts = server.accounts(user.getToken());
             status = server.status(user.getToken());
+            load = server.load(user.getToken());
             // One more, to know if there is another page
             actions = server.adminActions(user.getToken(), at.actions().isEmpty() ? null : at.actions().getLast(), ACTIONS_PAGE + 1);
         } catch (MandatumClient.RequestFailedException e) {
@@ -71,6 +76,8 @@ public class AdminController {
         model.addAttribute("users", usersPage.items());
         model.addAttribute("usersPager", usersPage.pager());
         model.addAttribute("status", status);
+        model.addAttribute("rate", LoadChart.rate(load, Instant.now()));
+        model.addAttribute("latency", LoadChart.latency(load, Instant.now()));
         model.addAttribute("days", daysPage.items());
         model.addAttribute("daysPager", daysPage.pager());
         model.addAttribute("actions", shown);
@@ -92,18 +99,35 @@ public class AdminController {
         return "redirect:" + TradingController.safe(back);
     }
 
+    // text: empty to remove it
+    @PostMapping("/announcement")
+    String announce(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "") String text, RedirectAttributes redirect) {
+        try {
+            if (text.isBlank()) server.removeAnnouncement(user.getToken());
+            else server.announce(user.getToken(), text);
+            redirect.addFlashAttribute("message", text.isBlank() ? "Announcement removed" : "Announcement published");
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:/admin";
+    }
+
     // Null once the file is sent
     @GetMapping("/trades")
     String trades(@AuthenticationPrincipal WebUser user, @RequestParam LocalDate day, HttpServletResponse response, RedirectAttributes redirect) throws IOException {
         try (var trades = server.trades(user.getToken(), day)) {
-            response.setContentType("text/csv;charset=UTF-8");
-            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=trades-" + day + ".csv");
-            trades.transferTo(response.getOutputStream());
-            return null;
+            return send(trades, day, response);
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("error", e.getMessage());
             return "redirect:/admin";
         }
+    }
+
+    static String send(InputStream trades, LocalDate day, HttpServletResponse response) throws IOException {
+        response.setContentType("text/csv;charset=UTF-8");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=trades-" + day + ".csv");
+        trades.transferTo(response.getOutputStream());
+        return null;
     }
 
     @PostMapping("/symbols")

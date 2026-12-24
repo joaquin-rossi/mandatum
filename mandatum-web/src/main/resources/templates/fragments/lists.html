@@ -2,20 +2,20 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
 <!-- Of a trader. own: they are the user's; otherwise an admin is looking at them, and only the trader is told when they change -->
-<th:block th:fragment="lists(own)" th:with="whose=${own} ? 'your' : 'the'">
+<th:block th:fragment="lists(own)" th:with="whose=${own} ? 'your' : 'the',orderPath=${own} ? '/trading/orders/' : '/admin/orders/'">
     <section class="panel" data-live="positions" th:data-topics="${own} ? 'trader'" th:data-timed="${own} ? null : 5">
         <div class="panel-head list-head">
             <h2>Positions</h2>
             <nav th:replace="~{fragments/layout :: pager(${positionsPager}, 'positions')}"></nav>
         </div>
-        <table class="data">
+        <table class="data positions">
             <thead><tr><th>Symbol</th><th class="num">Net</th><th class="num">Open buy</th><th class="num">Open sell</th><th class="cancel-orders" aria-label="Actions"></th></tr></thead>
             <tbody>
             <tr th:each="p : ${positions}" th:data-key="${p.symbol}">
                 <td><a th:href="@{/market/{s}(s=${p.symbol})}" th:text="${p.symbol}">SPY</a></td>
-                <td class="num" th:classappend="${p.net > 0} ? 'bid' : (${p.net < 0} ? 'ask')" th:text="${p.net > 0 ? '+' : ''} + ${@fmt.number(p.net)}">+120</td>
-                <td class="num" th:text="${p.openBuy == 0} ? '–' : ${@fmt.number(p.openBuy)}">50</td>
-                <td class="num" th:text="${p.openSell == 0} ? '–' : ${@fmt.number(p.openSell)}">80</td>
+                <td class="num" data-label="Net" th:classappend="${p.net > 0} ? 'bid' : (${p.net < 0} ? 'ask')" th:text="${p.net > 0 ? '+' : ''} + ${@fmt.number(p.net)}">+120</td>
+                <td class="num" data-label="Open buy" th:text="${p.openBuy == 0} ? '–' : ${@fmt.number(p.openBuy)}">50</td>
+                <td class="num" data-label="Open sell" th:text="${p.openSell == 0} ? '–' : ${@fmt.number(p.openSell)}">80</td>
                 <td class="actions">
                     <form th:if="${p.openBuy + p.openSell > 0}" th:action="@{${path} + '/orders/cancel'}" method="post" th:data-confirm="'Cancel all ' + ${whose} + ' open orders in ' + ${p.symbol} + '?'">
                         <input type="hidden" name="symbol" th:value="${p.symbol}">
@@ -70,15 +70,19 @@
                 </thead>
                 <tbody>
                 <tr th:each="o : ${openOrders}" th:data-key="${o.orderId}">
-                    <td data-label="Order"><a th:href="${own} ? @{/trading/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
+                    <td data-label="Order"><a th:href="@{${orderPath} + ${o.orderId}}" th:text="'#' + ${o.orderId}"></a></td>
                     <td data-label="Symbol"><a th:href="@{/market/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a> <span th:if="${o.waiting}" class="paused">Waiting</span></td>
                     <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
                     <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}" th:title="${@fmt.number(o.remaining)}"></td>
                     <td class="num" data-label="Price" th:with="price=${o.price} ? ${@fmt.money(o.symbol, o.price)} : 'Any'" th:text="${price}" th:title="${price}"></td>
                     <td class="actions">
+                        <button th:if="${own}" type="button" class="icon" title="Change" aria-haspopup="dialog" th:aria-label="'Change order ' + ${o.orderId}"
+                                th:with="unit=${@fmt.unit(o.symbol)},price=${@fmt.input(o.price, unit.decimals)},step=${@fmt.input(1, unit.decimals)}"
+                                th:data-change="@{/trading/orders/{id}/change(id=${o.orderId})}" th:data-id="${o.orderId}" th:data-symbol="${o.symbol}" th:data-qty="${o.remaining}"
+                                th:data-price="${price}" th:data-step="${step}" th:data-sign="${unit.sign}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.7-3L10.500 3.200l2.300 2.300L6 12.300z"/></svg></button>
                         <form th:action="@{${path} + '/orders/' + ${o.orderId} + '/cancel'}" method="post">
                             <input type="hidden" name="back" th:value="${ordersUrl}">
-                            <button type="submit" class="danger" th:aria-label="'Cancel order ' + ${o.orderId}">Cancel</button>
+                            <button type="submit" class="danger icon" title="Cancel" th:aria-label="'Cancel order ' + ${o.orderId}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
                         </form>
                     </td>
                 </tr>
@@ -90,6 +94,13 @@
         <section class="panel activity-panel" data-live="activity" th:data-topics="${own} ? 'trader'" th:data-timed="${own} ? null : 5">
             <div class="panel-head list-head">
                 <h2>Activity</h2>
+                <form class="events" method="get" th:action="@{${path}}" data-swap="activity">
+                    <input th:if="${symbol}" type="hidden" name="symbol" th:value="${symbol}">
+                    <select name="event" aria-label="Events">
+                        <option th:each="f : ${filters}" th:value="${f.param}" th:text="${f.label}" th:selected="${f == filter}">All events</option>
+                    </select>
+                    <noscript><button type="submit">Filter</button></noscript>
+                </form>
                 <nav th:replace="~{fragments/layout :: pager(${activityPager}, 'activity')}"></nav>
             </div>
             <table class="data activity">
@@ -99,9 +110,9 @@
                 <tr th:each="e : ${activity}">
                     <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
                     <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
-                    <td><a th:href="${own} ? @{/trading/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
+                    <td><a th:href="@{${orderPath} + ${e.orderId}}" th:text="'Order #' + ${e.orderId}"></a> · <a
                         th:href="@{/market/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text(@fmt.unit(e.symbol))}"></span><th:block th:if="${e.tradeId != null}"> · <a
-                        th:href="@{/market/{s}/trades/{id}(s=${e.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+                        th:href="${own} ? @{/market/{s}/trades/{id}(s=${e.symbol},id=${e.tradeId})} : @{/admin/trades/{id}(id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>
                 </tbody>

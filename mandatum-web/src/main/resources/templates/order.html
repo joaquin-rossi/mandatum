@@ -2,14 +2,15 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('Order #' + ${details.orderId})}"></head>
 <body>
-<header th:replace="~{fragments/layout :: header('trading', true)}"></header>
-<main class="page" th:with="self='/trading/orders/' + ${details.orderId}">
+<header th:replace="~{fragments/layout :: header(${participant} ? 'admin' : 'trading', true)}"></header>
+<main class="page" th:with="post=(${participant} ? '/admin/users/' + ${participant} : '/trading') + '/orders/' + ${details.orderId}">
     <div class="page-title">
-        <h1><a th:href="@{/trading}" class="crumb">Trading</a> / <span th:text="'Order #' + ${details.orderId}">Order #1</span></h1>
+        <h1><a th:unless="${participant}" th:href="@{/trading}" class="crumb">Trading</a><th:block th:if="${participant}"><a th:href="@{/admin}" class="crumb">Admin</a>
+            / <a th:href="@{/admin/users/{n}(n=${participant})}" class="crumb" th:text="${participant}">alice</a></th:block> / <span th:text="'Order #' + ${details.orderId}">Order #1</span></h1>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
-    <section class="panel" data-live="details" data-topics="trader">
+    <section class="panel" data-live="details" th:data-topics="${participant} ? null : 'trader'" th:data-timed="${participant} ? 5">
         <!-- Its height is the text's, so the actions come and go without moving anything -->
         <div class="order-head">
             <div>
@@ -18,14 +19,14 @@
                     + (${details.canceled > 0} ? ' · ' + ${@fmt.number(details.canceled)} + ' canceled' : '')">3 of 10 filled</span>
             </div>
             <div class="order-actions" th:if="${details.open}">
-                <form th:action="@{/trading/orders/{id}/change(id=${details.orderId})}" method="post" class="row-form">
+                <form th:unless="${participant}" th:action="@{${post} + '/change'}" method="post" class="row-form">
                     <input type="hidden" name="back" th:value="${self}">
                     <input type="hidden" name="symbol" th:value="${details.symbol}">
                     <input type="number" name="qty" min="1" step="1" placeholder="Qty" aria-label="New remaining quantity">
                     <input type="number" name="price" th:with="step=${@fmt.input(1, @fmt.decimals(details.symbol))}" th:min="${step}" th:step="${step}" placeholder="Price" aria-label="New price">
                     <button type="submit">Change</button>
                 </form>
-                <form th:action="@{/trading/orders/{id}/cancel(id=${details.orderId})}" method="post">
+                <form th:action="@{${post} + '/cancel'}" method="post">
                     <input type="hidden" name="back" th:value="${self}">
                     <button type="submit" class="danger">Cancel</button>
                 </form>
@@ -46,7 +47,7 @@
         </dl>
     </section>
 
-    <section class="panel" data-live="history" data-topics="trader">
+    <section class="panel" data-live="history" th:data-topics="${participant} ? null : 'trader'" th:data-timed="${participant} ? 5">
         <div class="panel-head list-head">
             <h2>History</h2>
             <nav th:replace="~{fragments/layout :: pager(${history.pager}, 'history')}"></nav>
@@ -59,7 +60,7 @@
                 <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
                 <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
                 <td><span th:text="${e.text(@fmt.unit(details.symbol))}"></span><th:block th:if="${e.tradeId != null}"> · <a
-                    th:href="@{/market/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
+                    th:href="${participant} ? @{/admin/trades/{id}(id=${e.tradeId})} : @{/market/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>
             </tbody>
         </table>

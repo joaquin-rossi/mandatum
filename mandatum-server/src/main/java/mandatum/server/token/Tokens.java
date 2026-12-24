@@ -3,6 +3,7 @@ package mandatum.server.token;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.Principal;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -88,6 +89,12 @@ public class Tokens {
     public void revoke(String id) {
         if (tokens.remove(id) != null) store.delete(id);
         onEnd.run(id);
+    }
+
+    // The user's. Not the one that asks for it
+    public void endSessions(String user, Principal asking) {
+        var current = asking instanceof TokenAuthentication t ? t.token().id() : null;
+        of(user).stream().filter(t -> t.isSession() && !t.id().equals(current)).forEach(t -> revoke(t.id()));
     }
 
     public List<Token> of(String user) {

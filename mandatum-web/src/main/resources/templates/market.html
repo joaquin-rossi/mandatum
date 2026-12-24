@@ -10,7 +10,7 @@
     <div th:replace="~{fragments/layout :: messages}"></div>
 
     <form class="market-tools" method="get" th:action="@{/}" role="search" data-swap="page">
-        <input type="search" name="q" th:value="${q}" placeholder="Symbol" aria-label="Search symbols" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <input type="search" id="search" name="q" title="Press / to search" aria-keyshortcuts="/" th:value="${q}" placeholder="Symbol" aria-label="Search symbols" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false">
         <!-- Where there is no header to click on -->
         <select name="sort" aria-label="Sort by">
             <option th:each="o : ${ {'symbol', '-change', 'change', '-volume', '-turnover'} }" th:value="${o}" th:selected="${o == sort.param}"
@@ -40,7 +40,11 @@
             </thead>
             <tbody>
             <tr th:each="r : ${rows}" th:with="s=${r.summary}" th:data-key="${s.symbol}">
-                <td class="symbol"><a th:href="@{/market/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a> <span th:if="${s.paused}" class="paused">Paused</span></td>
+                <td class="symbol"><form th:action="@{/market/{symbol}/favorite(symbol=${s.symbol})}" method="post" class="actions" th:with="on=${favorites.contains(s.symbol)}">
+                    <input type="hidden" name="favorite" th:value="${!on}">
+                    <input type="hidden" name="back" th:value="${url}">
+                    <button type="submit" class="star" title="Favorite" th:aria-label="'Favorite ' + ${s.symbol}" th:aria-pressed="${on}" th:text="${on} ? '★' : '☆'">☆</button>
+                </form><a th:href="@{/market/{symbol}(symbol=${s.symbol})}" th:text="${s.symbol}">SPY</a> <span th:if="${s.paused}" class="paused">Paused</span></td>
                 <td class="num" data-label="Last" th:text="${@fmt.money(s.symbol, s.lastTrade?.price)}"></td>
                 <td class="num change" th:classappend="${r.direction > 0} ? 'bid' : (${r.direction < 0} ? 'ask')" th:text="${r.change} ?: '–'"></td>
                 <td class="wide spark"><svg viewBox="0 0 96 100" preserveAspectRatio="none" aria-hidden="true"><path th:attr="d=${r.line}"/></svg></td>
