@@ -12,6 +12,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import mandatum.server.token.TokenAuthentication;
 import mandatum.server.token.Tokens;
 
@@ -20,13 +23,14 @@ import lombok.RequiredArgsConstructor;
 @RestController
 @RequestMapping("/auth/token")
 @RequiredArgsConstructor
+@Tag(name = "Tokens")
 public class TokenController {
     public record TokenResponse(String token, Instant expiresAt, String name, List<String> roles) {}
 
     private final Tokens tokens;
 
-    // Requires username and password; a token cannot be used to get another one
     @PostMapping
+    @Operation(summary = "Get a token", description = "Requires username and password: a token cannot be used to get another one")
     public ResponseEntity<TokenResponse> issue(Authentication authentication) {
         if (authentication instanceof TokenAuthentication) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
@@ -42,8 +46,8 @@ public class TokenController {
             .body(new TokenResponse(issued.value(), token.expiresAt(), token.user(), token.roles()));
     }
 
-    // Revokes the token used in this request
     @DeleteMapping
+    @Operation(summary = "Revoke the token used in this request")
     public ResponseEntity<Void> revoke(Authentication authentication) {
         if (!(authentication instanceof TokenAuthentication t)) {
             return ResponseEntity.badRequest().build();

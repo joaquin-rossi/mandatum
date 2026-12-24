@@ -27,6 +27,7 @@ public class SecurityConfig {
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 // Market data is public
                 .requestMatchers(HttpMethod.GET, "/exchange/events", "/symbols/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/trader", "/trader/**").hasRole("TRADER")
                 .requestMatchers(HttpMethod.GET).authenticated()

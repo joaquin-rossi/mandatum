@@ -8,7 +8,8 @@ import java.util.Objects;
 // canTake: whether it can trade with the orders on the book when it enters.
 // canMake: whether what is left then stays on the book; otherwise it is canceled.
 // minFill: how much has to trade when it enters, at least; otherwise all of it is rejected.
-// expiresAt: when what is still on the book is canceled, null for never.
+// expiresAt: when it is canceled if it is still open, null for never.
+// trigger: what it waits for before it enters, out of the book; null to enter right away.
 public record Order(
     Side side,
     long qty,
@@ -16,7 +17,8 @@ public record Order(
     boolean canTake,
     boolean canMake,
     long minFill,
-    Instant expiresAt
+    Instant expiresAt,
+    Trigger trigger
 ) {
     private static final Instant MAX_EXPIRY = Instant.parse("9999-12-31T00:00:00Z");
 
@@ -29,7 +31,7 @@ public record Order(
         if (canMake && price == null) throw new IllegalArgumentException("price is required unless canMake is false");
         if (!canTake && minFill > 0) throw new IllegalArgumentException("minFill requires canTake");
         if (expiresAt != null) {
-            if (!canMake) throw new IllegalArgumentException("expiresAt requires canMake");
+            if (!canMake && trigger == null) throw new IllegalArgumentException("expiresAt requires canMake or a trigger");
             if (expiresAt.isAfter(MAX_EXPIRY)) throw new IllegalArgumentException("expiresAt is too far: " + expiresAt);
             expiresAt = expiresAt.truncatedTo(ChronoUnit.MICROS);
         }
@@ -37,7 +39,7 @@ public record Order(
 
     // Trades what it can, and the rest stays on the book
     public Order(Side side, PriceQty limit) {
-        this(side, limit.qty(), limit.price(), true, true, 0, null);
+        this(side, limit.qty(), limit.price(), true, true, 0, null, null);
     }
 
     // Whether it would trade with an order at that price

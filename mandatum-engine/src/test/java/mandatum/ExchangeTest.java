@@ -11,10 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.LongStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -104,8 +107,8 @@ class ExchangeTest {
         alice.subscribe(events::add);
 
         assertEquals(List.of(
-            new TraderEvent.Open("SPY", a, SELL, new PriceQty(100, 3), null),
-            new TraderEvent.Open("QQQ", b, BUY, new PriceQty(50, 1), null)), events);
+            new TraderEvent.Open("SPY", a, order(SELL, 100, 3)),
+            new TraderEvent.Open("QQQ", b, order(BUY, 50, 1))), events);
     }
 
     @Test
@@ -283,12 +286,106 @@ class ExchangeTest {
         var events = new LinkedBlockingQueue<TraderEvent>();
         alice.subscribe(events::add);
 
-        long id = alice.submit("SPY", new Order(BUY, 5, 100L, true, true, 0, expiresAt)).orderId();
-        assertEquals(List.of(new TraderEvent.Open("SPY", id, BUY, new PriceQty(100, 5), expiresAt)), exchange.history().openOrders("alice"));
+        long id = alice.submit("SPY", new Order(BUY, 5, 100L, true, true, 0, expiresAt, null)).orderId();
+        assertEquals(List.of(new TraderEvent.Open("SPY", id, new Order(BUY, 5, 100L, true, true, 0, expiresAt, null))), exchange.history().openOrders("alice"));
 
         events.take();
         assertEquals(new TraderEvent.Canceled("SPY", id, 5, CancelReason.EXPIRED), events.poll(5, TimeUnit.SECONDS));
         assertFalse(Instant.now().isBefore(expiresAt));
         assertEquals(List.of(), exchange.history().openOrders("alice"));
+    }
+
+    @Test
+    void aReplacedOrderIsAnotherOneForTheMarket() {
+        long id = alice.submit("SPY", order(BUY, 98, 5)).orderId();
+        var events = new ArrayList<SymbolEvent>();
+        exchange.subscribeSymbol("SPY", events::add);
+        events.clear();
+
+        assertEquals(new SubmitResult(id, null, 0, List.of()), alice.replace("SPY", id, 7L, 99L));
+        assertEquals(List.of(
+            new SymbolEvent.OrderDeleted("SPY", id),
+            new SymbolEvent.OrderAdded("SPY", id, BUY, new PriceQty(99, 7)),
+            new SymbolEvent.LevelUpdated("SPY", BUY, 98, 0),
+            new SymbolEvent.TopOfBook("SPY", new PriceQty(99, 7), null),
+            new SymbolEvent.LevelUpdated("SPY", BUY, 99, 7)), events);
+
+        assertEquals(RejectReason.UNKNOWN_ORDER, bob.replace("SPY", id, 1L, null).rejection());
+        assertEquals(RejectReason.UNKNOWN_SYMBOL, alice.replace("XXX", id, 1L, null).rejection());
+        assertThrows(IllegalArgumentException.class, () -> alice.replace("SPY", id, null, 0L));
+    }
+
+    @Test
+    void theMarketDoesNotSeeTheOrdersThatWait() {
+        var events = new ArrayList<SymbolEvent>();
+        exchange.subscribeSymbol("SPY", events::add);
+
+        long id = alice.submit("SPY", new Order(SELL, 5, 100L, true, true, 0, null, new Trigger(null, 90L))).orderId();
+        alice.reduce("SPY", id, 3);
+        alice.replace("SPY", id, 4L, 101L);
+        alice.cancel("SPY", id);
+
+        assertEquals(List.of(), events);
+    }
+
+    // Everything that happened to alice, with ids from 0
+    private List<TraderUpdate> makeEvents() {
+        alice.submit("SPY", order(SELL, 100, 5));
+        bob.submit("SPY", order(BUY, 100, 2));
+        alice.submit("SPY", order(SELL, 101, 5));
+        var all = new ArrayList<TraderUpdate>();
+        alice.follow(-1L, all::add);
+        return all;
+    }
+
+    @Test
+    void followingStartsWithTheOpenOrdersAndWhereItGoesOn() {
+        makeEvents();
+        var updates = new ArrayList<TraderUpdate>();
+        alice.follow(null, updates::add);
+        alice.cancelAll();
+
+        assertEquals(List.of(
+            new TraderUpdate(null, null, new TraderEvent.Open("SPY", 0, order(SELL, 100, 3))),
+            new TraderUpdate(null, null, new TraderEvent.Open("SPY", 2, order(SELL, 101, 5))),
+            new TraderUpdate(3L, null, null)), updates.subList(0, 3));
+        assertEquals(List.of(4L, 5L), updates.subList(3, 5).stream().map(TraderUpdate::id).toList());
+    }
+
+    @Test
+    void followingGoesOnAfterAnyEvent() {
+        var all = makeEvents();
+        // 1 is bob's
+        assertEquals(List.of(0L, 2L, 3L, 3L), all.stream().map(TraderUpdate::id).toList());
+        assertEquals(null, all.getLast().event());
+
+        for (long after = 0; after <= 3; after++) {
+            var updates = new ArrayList<TraderUpdate>();
+            long last = after;
+            alice.follow(last, updates::add);
+            assertEquals(all.stream().filter(u -> u.id() > last || u.event() == null).toList(), updates);
+        }
+        assertThrows(IllegalArgumentException.class, () -> alice.follow(4L, u -> {}));
+    }
+
+    @Test
+    void nothingIsMissingNorRepeatedWhenFollowingWhileThingsHappen() throws Exception {
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            var operations = threads.submit(() -> {
+                for (int i = 0; i < 3_000; i++) alice.cancel("SPY", alice.submit("SPY", order(BUY, 1, 1)).orderId());
+            });
+            var followers = new ArrayList<List<Long>>();
+            while (!operations.isDone()) {
+                var ids = Collections.synchronizedList(new ArrayList<Long>());
+                alice.follow(-1L, u -> {
+                    if (u.event() != null) ids.add(u.id());
+                });
+                followers.add(ids);
+                Thread.sleep(5);
+            }
+            operations.get();
+            var expected = LongStream.range(0, 6_000).boxed().toList();
+            for (var ids : followers) assertEquals(expected, ids);
+        }
     }
 }

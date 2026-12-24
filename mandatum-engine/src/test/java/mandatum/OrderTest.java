@@ -38,6 +38,17 @@ class OrderTest {
         "5, 100, true, true, 0, +100000-01-01T00:00:00Z",
     })
     void parametersThatMakeNoSense(long qty, Long price, boolean canTake, boolean canMake, long minFill, Instant expiresAt) {
-        assertThrows(IllegalArgumentException.class, () -> new Order(Side.BUY, qty, price, canTake, canMake, minFill, expiresAt));
+        assertThrows(IllegalArgumentException.class, () -> new Order(Side.BUY, qty, price, canTake, canMake, minFill, expiresAt, null));
+    }
+
+    @Test
+    void anOrderThatOnlyWaitsForItsTriggerCanExpire() {
+        new Order(Side.SELL, 1, null, true, false, 0, Instant.parse("2030-01-01T00:00:00Z"), new Trigger(null, 90L));
+    }
+
+    @ParameterizedTest
+    @CsvSource({",", "1, 1", "0,", ", -1"})
+    void aTriggerHasOnePrice(Long above, Long below) {
+        assertThrows(IllegalArgumentException.class, () -> new Trigger(above, below));
     }
 }

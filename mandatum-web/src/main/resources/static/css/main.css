@@ -50,6 +50,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 .title-actions { display: flex; gap: 8px; margin-left: auto; }
 .title-actions form { margin: 0; }
 .paused { padding: 1px 6px; border-radius: 2px; background: #fff7e0; color: #7a5200; font-size: 12px; font-weight: 600; }
+.orders .paused { padding: 1px 4px; font-size: 11px; }
 .last { font-variant-numeric: tabular-nums; }
 .last strong { font-size: 16px; }
 .panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 12px; font-size: 13px; }
@@ -150,7 +151,7 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 .order-title h2 { margin: 0; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .conditions { grid-template-columns: minmax(0, 1fr) 200px; }
-.pair input { min-width: 0; width: 100%; }
+.pair input, .pair select { min-width: 0; width: 100%; }
 .pair .check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
 .pair .check input { width: auto; height: auto; }
 .side { display: flex; margin: 0; padding: 0; border: 0; }
@@ -210,7 +211,6 @@ td button { height: 28px; padding: 0 10px; }
 .order-head strong { display: block; font-size: 15px; font-weight: 600; }
 .order-actions { display: flex; gap: 6px; }
 .order-actions form { margin: 0; }
-/* Cancel stays in its place when there is no Reduce */
 .order-actions form:last-child { margin-left: auto; }
 
 .spread { display: flex; align-items: baseline; justify-content: center; gap: 16px; height: 32px; margin-bottom: 8px;
@@ -359,6 +359,8 @@ p.empty { margin: 0; }
 
     .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     /* An order's actions are a bar at the bottom of the screen: next to the text there is no room */
+    .order-actions .row-form { flex: 1; min-width: 0; }
+    .order-actions .row-form input { flex: 1; min-width: 0; width: 0; }
     .order-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; justify-content: space-between; padding: 12px; background: var(--surface); border-top: 1px solid var(--border); }
     body:has(.order-actions) .page { padding-bottom: 76px; }
     body:has(.order-actions) .toasts { bottom: 68px; }

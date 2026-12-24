@@ -13,6 +13,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import tools.jackson.databind.JsonNode;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import mandatum.Candle;
 import mandatum.Exchange;
 import mandatum.ExchangeHistory;
@@ -28,9 +32,11 @@ import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequiredArgsConstructor
+@Tag(name = "History")
 public class HistoryController {
+    // order: as it was sent
     public record OrderResponse(long orderId, String symbol, Order order, OrderDetails.Status status,
-                                long filled, long remaining, List<ChangeResponse> changes) {}
+                                long filled, long remaining, @Schema(description = "The current one, null for any") Long price, List<ChangeResponse> changes) {}
     public record ChangeResponse(long id, Instant time, JsonNode event) {}
 
     private static final int MAX_LIMIT = 500;
@@ -40,50 +46,60 @@ public class HistoryController {
     private final EventJson json;
 
     @GetMapping("/orders")
+    @Operation(summary = "The open orders, with their current terms", description = "Those with a trigger are waiting for it. The others are on the book")
     public List<TraderEvent.Open> openOrders(Principal principal) {
         return history.openOrders(principal.getName());
     }
 
     @GetMapping("/positions")
+    @Operation(summary = "What was bought minus what was sold in each symbol")
     public List<Position> positions(Principal principal) {
         return history.positions(principal.getName());
     }
 
     // 404 also for other participants' orders, so their existence is not revealed
     @GetMapping("/orders/{orderId}")
+    @Operation(summary = "An order and everything that happened to it")
     public ResponseEntity<OrderResponse> order(@PathVariable long orderId, Principal principal) {
         return ResponseEntity.of(history.order(principal.getName(), orderId).map(this::response));
     }
 
     @GetMapping("/trades/{tradeId}")
+    @Operation(summary = "A trade, with the user's own orders in it")
     public ResponseEntity<TradeDetails> trade(@PathVariable long tradeId, Principal principal) {
         return ResponseEntity.of(history.trade(principal.getName(), tradeId));
     }
 
     @GetMapping("/symbols/{symbol}/trades")
+    @Operation(summary = "The last trades of a symbol, newest first")
     public List<TradeDetails> trades(@PathVariable String symbol, @RequestParam(defaultValue = "20") int limit, Principal principal) {
         var participant = principal == null ? null : principal.getName();
         if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
         return history.trades(participant, symbol, Math.clamp(limit, 1, MAX_LIMIT));
     }
 
-    // from: e.g. 2026-01-02T10:00:00Z
     @GetMapping("/symbols/{symbol}/candles")
+    @Operation(summary = "One candle per interval with trades, oldest first")
     public List<Candle> candles(@PathVariable String symbol, @RequestParam int seconds, @RequestParam Instant from) {
         if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
         if (seconds < 1) throw new IllegalArgumentException("The seconds must be greater than 0");
         return history.candles(symbol, Duration.ofSeconds(seconds), from);
     }
 
-    // before: the id of an event, to get those older than it
     @GetMapping("/activity")
-    public List<ChangeResponse> activity(@RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "" + Long.MAX_VALUE) long before,
-                                         Principal principal) {
-        return responses(history.events(principal.getName(), before, Math.clamp(limit, 1, MAX_LIMIT)));
+    @Operation(summary = "The user's own events", description = """
+        Newest first, those before the one with the given id. With after, oldest first and those after it: 400 if there
+        is no such event, 410 if its day was deleted.""")
+    public List<ChangeResponse> activity(@RequestParam(defaultValue = "50") int limit, @RequestParam(required = false) Long before,
+                                         @RequestParam(required = false) Long after, Principal principal) {
+        if (before != null && after != null) throw new IllegalArgumentException("before and after cannot be together");
+        int max = Math.clamp(limit, 1, MAX_LIMIT);
+        if (after != null) return responses(history.eventsAfter(principal.getName(), after, max));
+        return responses(history.events(principal.getName(), before == null ? Long.MAX_VALUE : before, max));
     }
 
     private OrderResponse response(OrderDetails o) {
-        return new OrderResponse(o.orderId(), o.symbol(), o.order(), o.status(), o.filled(), o.remaining(), responses(o.changes()));
+        return new OrderResponse(o.orderId(), o.symbol(), o.order(), o.status(), o.filled(), o.remaining(), o.price(), responses(o.changes()));
     }
 
     private List<ChangeResponse> responses(List<OrderDetails.Change> changes) {

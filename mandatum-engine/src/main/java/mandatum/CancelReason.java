@@ -6,5 +6,9 @@ public enum CancelReason {
     SELF_TRADE,
     // It could not stay on the book: what did not trade when it entered
     CANNOT_MAKE,
-    EXPIRED
+    EXPIRED,
+    // When its trigger fired, less than its minFill would have traded
+    MIN_FILL,
+    // When its trigger fired, it could not take and would have traded
+    WOULD_TAKE
 }

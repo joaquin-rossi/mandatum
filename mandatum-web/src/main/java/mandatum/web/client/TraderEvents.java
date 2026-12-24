@@ -43,9 +43,9 @@ public class TraderEvents {
 
     private Followed start(String token) {
         var f = new Followed();
-        // The Open events are the snapshot sent on connect, already covered by the connect itself
+        // The Open events, and the Live one after them, are the snapshot sent on connect, already covered by the connect itself
         f.stream = SseStream.follow(client, properties.resolve("/trader/events"), token, f::changed, f::changed, (type, data) -> {
-                if (!type.equals("Open")) f.changed();
+                if (!type.equals("Open") && !type.equals("Live")) f.changed();
             });
         return f;
     }

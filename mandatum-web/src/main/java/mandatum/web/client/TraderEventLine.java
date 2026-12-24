@@ -41,18 +41,21 @@ public record TraderEventLine(Instant time, String type, String label, String sy
 
     private static String describe(String type, JsonNode e, int decimals) {
         return switch (type) {
-            case "Submitted" -> Format.side(e.get("order").get("side").asString()) + " " + (e.get("order").get("price").isNull()
-                ? Format.number(e.get("order").get("qty").asLong()) + " at any price" : qtyAtPrice(e.get("order"), decimals));
-            case "Filled" -> qtyAtPrice(e.get("fill"), decimals) + left(e);
+            case "Submitted" -> Format.side(e.get("order").get("side").asString()) + " " + qtyAtPrice(e.get("order").get("qty"), e.get("order").get("price"), decimals)
+                + trigger(e.get("order").get("trigger"), decimals);
+            case "Replaced" -> "to " + qtyAtPrice(e.get("remaining"), e.get("price"), decimals);
+            case "Filled" -> qtyAtPrice(e.get("fill").get("qty"), e.get("fill").get("price"), decimals) + left(e);
             case "Reduced" -> "to " + Format.number(e.get("remaining").asLong());
             case "Canceled" -> Format.number(e.get("remaining").asLong()) + " unfilled"
                 + switch (e.get("reason").asString()) {
                     case "SELF_TRADE" -> ", to avoid trading with your own newer order";
                     case "CANNOT_MAKE" -> ", as it could not stay on the book";
                     case "EXPIRED" -> ", as it expired";
+                    case "MIN_FILL" -> ", as less than its minimum could trade";
+                    case "WOULD_TAKE" -> ", as it would have traded on entry";
                     default -> "";
                 };
-            case "Rejected", "CancelRejected", "ReduceRejected" -> Format.reason(e.get("reason").asString());
+            case "Rejected", "CancelRejected", "ReduceRejected", "ReplaceRejected" -> Format.reason(e.get("reason").asString());
             default -> "";
         };
     }
@@ -62,7 +65,13 @@ public record TraderEventLine(Instant time, String type, String label, String sy
         return remaining > 0 ? ", " + Format.number(remaining) + " left" : "";
     }
 
-    private static String qtyAtPrice(JsonNode pq, int decimals) {
-        return Format.number(pq.get("qty").asLong()) + " @ " + Format.price(pq.get("price").asLong(), decimals);
+    private static String trigger(JsonNode t, int decimals) {
+        if (t.isNull()) return "";
+        var trigger = new NewOrder.Trigger(t.get("above").isNull() ? null : t.get("above").asLong(), t.get("below").isNull() ? null : t.get("below").asLong());
+        return ", after a trade at " + trigger.describe(decimals);
+    }
+
+    private static String qtyAtPrice(JsonNode qty, JsonNode price, int decimals) {
+        return Format.number(qty.asLong()) + (price.isNull() ? " at any price" : " @ " + Format.price(price.asLong(), decimals));
     }
 }

@@ -3,6 +3,7 @@ package mandatum.internal;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import mandatum.Order;
 import mandatum.PriceQty;
 import mandatum.RejectReason;
 import mandatum.Side;
+import mandatum.Trigger;
 
 // What the file of a day has. Everything is added once and never changes.
 final class HistoryTables {
@@ -39,7 +41,9 @@ final class HistoryTables {
             can_make INTEGER NOT NULL,
             min_fill INTEGER NOT NULL,
             expires_at INTEGER,
-            rejection TEXT
+            rejection TEXT,
+            trigger_above INTEGER,
+            trigger_below INTEGER
         )""",
         // remaining: what each order was left with
         """
@@ -58,7 +62,8 @@ final class HistoryTables {
             maker_order INTEGER NOT NULL,
             maker_remaining INTEGER NOT NULL
         )""",
-        // What else happened to an order, or was asked for and rejected. remaining: in ReduceRejected, what was asked for
+        // What else happened to an order, or was asked for and rejected. remaining and price: in the
+        // rejected ones, what was asked for
         """
         CREATE TABLE IF NOT EXISTS order_change (
             seq INTEGER PRIMARY KEY,
@@ -68,7 +73,8 @@ final class HistoryTables {
             participant INTEGER NOT NULL REFERENCES name,
             order_id INTEGER NOT NULL,
             remaining INTEGER,
-            reason TEXT
+            reason TEXT,
+            price INTEGER
         )""",
         "CREATE INDEX IF NOT EXISTS order_participant ON \"order\" (participant, seq)",
         "CREATE INDEX IF NOT EXISTS trade_symbol ON trade (symbol, trade_id)",
@@ -101,12 +107,22 @@ final class HistoryTables {
     static void create(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
             for (var sql : CREATE) statement.execute(sql);
+            // The day was started by a version that did not have them
+            for (var column : List.of("trigger_above", "trigger_below")) addColumn(statement, "order", column);
+            addColumn(statement, "order_change", "price");
         }
+    }
+
+    private static void addColumn(Statement statement, String table, String column) throws SQLException {
+        try (var row = statement.executeQuery("SELECT 1 FROM pragma_table_info('" + table + "') WHERE name = '" + column + "'")) {
+            if (row.next()) return;
+        }
+        statement.execute("ALTER TABLE \"" + table + "\" ADD COLUMN " + column + " INTEGER");
     }
 
     // The others are a consequence of these
     static boolean includes(BookEvent event) {
-        return !(event instanceof BookEvent.Rested || event instanceof BookEvent.LevelChanged);
+        return !(event instanceof BookEvent.Opened || event instanceof BookEvent.LevelChanged);
     }
 
     static long micros(Instant time) {
@@ -122,6 +138,19 @@ final class HistoryTables {
         return row.wasNull() ? null : value;
     }
 
+    // The files of older days do not have it
+    private static Long added(ResultSet row, String column) throws SQLException {
+        var columns = row.getMetaData();
+        for (int i = 1; i <= columns.getColumnCount(); i++) {
+            if (columns.getColumnName(i).equals(column)) return nullable(row, column);
+        }
+        return null;
+    }
+
+    static Trigger trigger(Long above, Long below) {
+        return above == null && below == null ? null : new Trigger(above, below);
+    }
+
     static Recorded recorded(ResultSet row, RowReader reader) throws SQLException {
         return new Recorded(row.getLong("seq"), time(row.getLong("time")), reader.read(row));
     }
@@ -131,7 +160,7 @@ final class HistoryTables {
         var expiresAt = nullable(row, "expires_at");
         var order = new Order(Side.valueOf(row.getString("side")), row.getLong("qty"), price,
             row.getBoolean("can_take"), row.getBoolean("can_make"), row.getLong("min_fill"),
-            expiresAt == null ? null : time(expiresAt));
+            expiresAt == null ? null : time(expiresAt), trigger(added(row, "trigger_above"), added(row, "trigger_below")));
         var rejection = row.getString("rejection");
         var symbol = row.getString("symbol_name");
         var participant = row.getString("participant_name");
@@ -155,10 +184,13 @@ final class HistoryTables {
         var reason = row.getString("reason");
         var type = row.getString("type");
         return switch (type) {
-            case "Reduced" -> new BookEvent.Reduced(symbol, participant, orderId, remaining);
-            case "Canceled" -> new BookEvent.Canceled(symbol, participant, orderId, remaining, CancelReason.valueOf(reason));
+            case "Triggered" -> new BookEvent.Triggered(symbol, participant, orderId);
+            case "Reduced" -> new BookEvent.Reduced(symbol, participant, orderId, remaining, true);
+            case "Replaced" -> new BookEvent.Replaced(symbol, participant, orderId, remaining, nullable(row, "price"), true);
+            case "Canceled" -> new BookEvent.Canceled(symbol, participant, orderId, remaining, CancelReason.valueOf(reason), true);
             case "CancelRejected" -> new BookEvent.CancelRejected(symbol, participant, orderId, RejectReason.valueOf(reason));
             case "ReduceRejected" -> new BookEvent.ReduceRejected(symbol, participant, orderId, remaining, RejectReason.valueOf(reason));
+            case "ReplaceRejected" -> new BookEvent.ReplaceRejected(symbol, participant, orderId, nullable(row, "remaining"), nullable(row, "price"), RejectReason.valueOf(reason));
             default -> throw new SQLException("Unknown type of change: " + type);
         };
     }
@@ -171,36 +203,6 @@ final class HistoryTables {
         read(connection, CHANGES + "WHERE seq > " + seq, HistoryTables::change, events);
         events.sort(Comparator.comparingLong(Recorded::seq));
         return events;
-    }
-
-    // The operations that had those events, with the orders that got on the book, which are not recorded
-    static List<Journal.Entry> operations(List<Recorded> recorded) {
-        var operations = new ArrayList<Journal.Entry>();
-        for (int i = 0; i < recorded.size(); ) {
-            var first = recorded.get(i++);
-            var events = new ArrayList<BookEvent>(List.of(first.event()));
-            if (first.event() instanceof BookEvent.Submitted s) {
-                var order = s.order();
-                long remaining = order.qty();
-                for (; i < recorded.size() && isPartOf(s, recorded.get(i).event()); i++) {
-                    events.add(recorded.get(i).event());
-                    if (recorded.get(i).event() instanceof BookEvent.Matched m) remaining = m.taker().remaining();
-                }
-                if (remaining > 0 && order.canMake()) {
-                    events.add(new BookEvent.Rested(s.symbol(), s.participant(), s.orderId(), order.side(), new PriceQty(order.price(), remaining), order.expiresAt()));
-                }
-            }
-            operations.add(new Journal.Entry(first.time(), null, events));
-        }
-        return operations;
-    }
-
-    private static boolean isPartOf(BookEvent.Submitted submitted, BookEvent event) {
-        return switch (event) {
-            case BookEvent.Matched m -> m.taker().orderId() == submitted.orderId();
-            case BookEvent.Canceled c -> c.reason() == CancelReason.SELF_TRADE || c.reason() == CancelReason.CANNOT_MAKE;
-            default -> false;
-        };
     }
 
     private static void read(Connection connection, String sql, RowReader reader, List<Recorded> to) throws SQLException {

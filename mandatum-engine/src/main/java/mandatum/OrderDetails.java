@@ -3,6 +3,7 @@ package mandatum;
 import java.time.Instant;
 import java.util.List;
 
+// order: as it was sent; price: the current one, null for any
 public record OrderDetails(
     long orderId,
     String symbol,
@@ -10,9 +11,12 @@ public record OrderDetails(
     Status status,
     long filled,
     long remaining,
+    Long price,
     List<Change> changes
 ) {
     public enum Status {
+        // For its trigger
+        WAITING,
         OPEN,
         FILLED,
         CANCELED,

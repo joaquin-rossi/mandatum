@@ -5,6 +5,9 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import jakarta.servlet.http.HttpServletResponse;
+
+import mandatum.HistoryGoneException;
 import mandatum.SymbolExistsException;
 import mandatum.UnknownSymbolException;
 
@@ -18,6 +21,13 @@ public class ErrorHandler {
     @ExceptionHandler(SymbolExistsException.class)
     ProblemDetail conflict(SymbolExistsException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    // Clears what was written of the answer
+    @ExceptionHandler(HistoryGoneException.class)
+    ProblemDetail gone(HistoryGoneException e, HttpServletResponse response) {
+        response.reset();
+        return ProblemDetail.forStatusAndDetail(HttpStatus.GONE, e.getMessage());
     }
 
     // The library signals invalid input (e.g. bad order values) with these

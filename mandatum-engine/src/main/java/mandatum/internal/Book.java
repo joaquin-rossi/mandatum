@@ -1,12 +1,16 @@
 package mandatum.internal;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
@@ -30,6 +34,20 @@ class Book {
 
     record Cancellation(List<Long> orderIds, CompletableFuture<Void> recorded) {}
 
+    private record Place(Side side, long price) {}
+
+    // What an operation leads to, including the orders whose triggers it fires
+    @RequiredArgsConstructor
+    private static class Operation {
+        // The order it is about, null if they are several
+        final Long orderId;
+        final List<BookEvent> events = new ArrayList<>();
+        final Set<Place> touched = new LinkedHashSet<>();
+        final Queue<BookOrder> fired = new ArrayDeque<>();
+        final List<Long> selfTrades = new ArrayList<>();
+        long filled;
+    }
+
     private final String symbol;
     private final LongSupplier tradeIds;
     // Gets the events of each operation together; the result completes when they are recorded
@@ -37,26 +55,70 @@ class Book {
 
     private final TreeMap<Long, BookLevel> bids = new TreeMap<>(Comparator.reverseOrder());
     private final TreeMap<Long, BookLevel> asks = new TreeMap<>();
+    // Also those that wait
     private final Map<Long, BookOrder> orders = new HashMap<>();
     private final TreeSet<BookOrder> expiring = new TreeSet<>(Comparator.comparing(BookOrder::getExpiresAt).thenComparing(BookOrder::getOrderId));
+    // The first one is the next to fire when the price goes up, and when it goes down
+    private final TreeSet<BookOrder> waitingAbove = new TreeSet<>(Comparator.<BookOrder, Long>comparing(o -> o.getOrder().trigger().above()).thenComparing(BookOrder::getOrderId));
+    private final TreeSet<BookOrder> waitingBelow = new TreeSet<>(Comparator.<BookOrder, Long>comparing(o -> o.getOrder().trigger().below(), Comparator.reverseOrder())
+        .thenComparing(BookOrder::getOrderId));
+    // Null until it trades
+    private Long lastPrice;
     private boolean paused;
 
     public synchronized Submission submit(String owner, long orderId, Order order, Instant now) {
         expire(now);
-        var rejection = rejection(owner, order, now);
+        RejectReason rejection = null;
+        if (paused) rejection = RejectReason.SYMBOL_PAUSED;
+        else if (order.expiresAt() != null && !order.expiresAt().isAfter(now)) rejection = RejectReason.EXPIRED;
+        else if (order.trigger() == null && wouldTake(order)) rejection = RejectReason.WOULD_TAKE;
+        else if (order.trigger() == null && !fillsMinimum(owner, order)) rejection = RejectReason.MIN_FILL;
         if (rejection != null) {
             return new Submission(rejection, 0, List.of(), listener.apply(List.of(new BookEvent.Rejected(symbol, owner, orderId, order, rejection))));
         }
 
-        var side = order.side();
-        var qty = order.qty();
+        var operation = new Operation(orderId);
+        operation.events.add(new BookEvent.Submitted(symbol, owner, orderId, order));
+        if (order.trigger() == null) enter(operation, owner, orderId, order);
+        else open(operation, new BookOrder(owner, orderId, order));
+        if (lastPrice != null) fire(operation, lastPrice);
+        return finish(operation);
+    }
 
-        var oppositeSide = side == Side.BUY ? Side.SELL : Side.BUY;
-        var opposite = sideOf(oppositeSide);
-        var events = new ArrayList<BookEvent>();
-        events.add(new BookEvent.Submitted(symbol, owner, orderId, order));
-        var selfTrades = new ArrayList<Long>();
-        var touchedPrices = new LinkedHashSet<Long>();
+    // If only the qty changes and is lower it keeps its place; otherwise it enters again
+    public synchronized Submission replace(String owner, long orderId, Long newQty, Long newPrice, Instant now) {
+        expire(now);
+        var order = orders.get(orderId);
+        if (order == null || !order.getOwner().equals(owner)) return rejectReplace(owner, orderId, newQty, newPrice, RejectReason.UNKNOWN_ORDER);
+
+        long qty = newQty == null ? order.getRemaining() : newQty;
+        var price = newPrice == null ? order.getOrder().price() : newPrice;
+        if (qty < Math.max(1, order.getOrder().minFill())) return rejectReplace(owner, orderId, newQty, newPrice, RejectReason.INVALID_QTY);
+        if (Objects.equals(price, order.getOrder().price()) && qty <= order.getRemaining()) {
+            var reduced = qty == order.getRemaining() ? listener.apply(List.of()) : reduce(order, qty);
+            return new Submission(null, 0, List.of(), reduced);
+        }
+        if (paused) return rejectReplace(owner, orderId, newQty, newPrice, RejectReason.SYMBOL_PAUSED);
+        var terms = order.terms(qty, price);
+        if (!order.isWaiting() && wouldTake(terms)) return rejectReplace(owner, orderId, newQty, newPrice, RejectReason.WOULD_TAKE);
+
+        var operation = new Operation(orderId);
+        remove(operation, order);
+        operation.events.add(new BookEvent.Replaced(symbol, owner, orderId, qty, price, !order.isWaiting()));
+        if (order.isWaiting()) open(operation, new BookOrder(owner, orderId, terms));
+        else enter(operation, owner, orderId, terms);
+        return finish(operation);
+    }
+
+    private Submission rejectReplace(String owner, long orderId, Long newQty, Long newPrice, RejectReason reason) {
+        return new Submission(reason, 0, List.of(), listener.apply(List.of(new BookEvent.ReplaceRejected(symbol, owner, orderId, newQty, newPrice, reason))));
+    }
+
+    // Trades what it can, and leaves the rest on the book or cancels it
+    private void enter(Operation operation, String owner, long orderId, Order order) {
+        var side = order.side();
+        long qty = order.qty();
+        var opposite = opposite(side);
 
         // A participant never trades with themselves: their older order is canceled instead, and the matching goes on
         while (qty > 0 && !opposite.isEmpty()) {
@@ -67,11 +129,11 @@ class Book {
             if (!order.accepts(bestPrice)) break;
 
             BookOrder bookOrder = level.first();
-            touchedPrices.add(bestPrice);
+            operation.touched.add(new Place(bookOrder.getSide(), bestPrice));
             if (bookOrder.getOwner().equals(owner)) {
                 remove(bookOrder);
-                selfTrades.add(bookOrder.getOrderId());
-                events.add(new BookEvent.Canceled(symbol, owner, bookOrder.getOrderId(), bookOrder.getRemaining(), CancelReason.SELF_TRADE));
+                if (isAbout(operation, orderId)) operation.selfTrades.add(bookOrder.getOrderId());
+                operation.events.add(canceled(bookOrder, CancelReason.SELF_TRADE));
                 continue;
             }
 
@@ -79,7 +141,7 @@ class Book {
 
             level.decrease(bookOrder, traded);
             qty -= traded;
-            events.add(new BookEvent.Matched(
+            operation.events.add(new BookEvent.Matched(
                 symbol,
                 tradeIds.getAsLong(),
                 new PriceQty(bestPrice, traded),
@@ -89,42 +151,63 @@ class Book {
             ));
 
             if (bookOrder.getRemaining() == 0) remove(bookOrder);
+            lastPrice = bestPrice;
+            fire(operation, bestPrice);
         }
 
-        BookEvent.Rested rested = null;
+        if (isAbout(operation, orderId)) operation.filled = order.qty() - qty;
         if (qty > 0 && order.canMake()) {
-            rested = new BookEvent.Rested(symbol, owner, orderId, side, new PriceQty(order.price(), qty), order.expiresAt());
-            restore(rested);
+            open(operation, new BookOrder(owner, orderId, BookOrder.resting(order, qty)));
         } else if (qty > 0) {
-            events.add(new BookEvent.Canceled(symbol, owner, orderId, qty, CancelReason.CANNOT_MAKE));
+            operation.events.add(new BookEvent.Canceled(symbol, owner, orderId, qty, CancelReason.CANNOT_MAKE, false));
         }
-
-        if (rested != null) {
-            events.add(rested);
-        }
-        for (var p : touchedPrices) {
-            events.add(levelChanged(oppositeSide, p));
-        }
-        if (rested != null) {
-            events.add(levelChanged(side, order.price()));
-        }
-        return new Submission(null, order.qty() - qty, selfTrades, listener.apply(events));
     }
 
-    // Null if it is accepted
-    private RejectReason rejection(String owner, Order order, Instant now) {
-        if (paused) return RejectReason.SYMBOL_PAUSED;
-        if (order.expiresAt() != null && !order.expiresAt().isAfter(now)) return RejectReason.EXPIRED;
-        var opposite = sideOf(order.side() == Side.BUY ? Side.SELL : Side.BUY);
-        if (!order.canTake() && !opposite.isEmpty() && order.accepts(opposite.firstKey())) return RejectReason.WOULD_TAKE;
-        if (order.minFill() > 0 && !fillsMinimum(owner, order, opposite)) return RejectReason.MIN_FILL;
-        return null;
+    private static boolean isAbout(Operation operation, long orderId) {
+        return operation.orderId != null && operation.orderId == orderId;
+    }
+
+    private void open(Operation operation, BookOrder order) {
+        add(order);
+        operation.events.add(new BookEvent.Opened(symbol, order.getOwner(), order.getOrderId(), order.terms()));
+        if (!order.isWaiting()) operation.touched.add(new Place(order.getSide(), order.getPrice()));
+    }
+
+    // Those that a trade at that price fires. They enter after the order that is trading
+    private void fire(Operation operation, long price) {
+        for (var waiting : List.of(waitingAbove, waitingBelow)) {
+            while (!waiting.isEmpty() && waiting.first().getOrder().trigger().firedBy(price)) {
+                var order = waiting.first();
+                remove(order);
+                operation.fired.add(order);
+            }
+        }
+    }
+
+    private Submission finish(Operation operation) {
+        while (!operation.fired.isEmpty()) {
+            var fired = operation.fired.remove();
+            var order = BookOrder.entering(fired.terms());
+            operation.events.add(new BookEvent.Triggered(symbol, fired.getOwner(), fired.getOrderId()));
+            var reason = wouldTake(order) ? CancelReason.WOULD_TAKE : fillsMinimum(fired.getOwner(), order) ? null : CancelReason.MIN_FILL;
+            if (reason == null) enter(operation, fired.getOwner(), fired.getOrderId(), order);
+            else operation.events.add(new BookEvent.Canceled(symbol, fired.getOwner(), fired.getOrderId(), order.qty(), reason, false));
+        }
+        for (var place : operation.touched) operation.events.add(levelChanged(place));
+        return new Submission(null, operation.filled, operation.selfTrades, listener.apply(operation.events));
+    }
+
+    // Although it cannot
+    private boolean wouldTake(Order order) {
+        var opposite = opposite(order.side());
+        return !order.canTake() && !opposite.isEmpty() && order.accepts(opposite.firstKey());
     }
 
     // The owner's orders do not count, as they would be canceled instead of traded with
-    private static boolean fillsMinimum(String owner, Order order, TreeMap<Long, BookLevel> opposite) {
+    private boolean fillsMinimum(String owner, Order order) {
         long missing = order.minFill();
-        for (var level : opposite.entrySet()) {
+        if (missing == 0) return true;
+        for (var level : opposite(order.side()).entrySet()) {
             if (!order.accepts(level.getKey())) return false;
             for (var o : level.getValue().orders()) {
                 if (!o.getOwner().equals(owner)) missing -= o.getRemaining();
@@ -135,14 +218,12 @@ class Book {
     }
 
     // Cancels the orders whose time has come
-    public synchronized void expire(Instant now) {
+    public synchronized List<CompletableFuture<Void>> expire(Instant now) {
+        var recorded = new ArrayList<CompletableFuture<Void>>();
         while (!expiring.isEmpty() && !expiring.first().getExpiresAt().isAfter(now)) {
-            var order = expiring.first();
-            remove(order);
-            listener.apply(List.of(
-                new BookEvent.Canceled(symbol, order.getOwner(), order.getOrderId(), order.getRemaining(), CancelReason.EXPIRED),
-                levelChanged(order.getSide(), order.getPrice())));
+            recorded.add(cancel(List.of(expiring.first()), CancelReason.EXPIRED));
         }
+        return recorded;
     }
 
     public synchronized Result cancel(String owner, long orderId) {
@@ -150,25 +231,26 @@ class Book {
         if (order == null || !order.getOwner().equals(owner)) {
             return new Result(false, listener.apply(List.of(new BookEvent.CancelRejected(symbol, owner, orderId, RejectReason.UNKNOWN_ORDER))));
         }
-
-        remove(order);
-        return new Result(true, listener.apply(List.of(
-            new BookEvent.Canceled(symbol, owner, orderId, order.getRemaining(), CancelReason.REQUESTED),
-            levelChanged(order.getSide(), order.getPrice()))));
+        return new Result(true, cancel(List.of(order), CancelReason.REQUESTED));
     }
 
     // As one operation
     public synchronized Cancellation cancelAll(String owner) {
-        record Place(Side side, long price) {}
+        var own = ordersOf(owner);
+        return new Cancellation(own.stream().map(BookOrder::getOrderId).toList(), cancel(own, CancelReason.REQUESTED));
+    }
 
-        var own = orders.values().stream().filter(o -> o.getOwner().equals(owner)).sorted(Comparator.comparingLong(BookOrder::getOrderId)).toList();
-        var events = new ArrayList<BookEvent>();
-        for (var order : own) {
-            remove(order);
-            events.add(new BookEvent.Canceled(symbol, owner, order.getOrderId(), order.getRemaining(), CancelReason.REQUESTED));
+    private CompletableFuture<Void> cancel(List<BookOrder> canceled, CancelReason reason) {
+        var operation = new Operation(null);
+        for (var order : canceled) {
+            remove(operation, order);
+            operation.events.add(canceled(order, reason));
         }
-        own.stream().map(o -> new Place(o.getSide(), o.getPrice())).distinct().forEach(p -> events.add(levelChanged(p.side(), p.price())));
-        return new Cancellation(own.stream().map(BookOrder::getOrderId).toList(), listener.apply(events));
+        return finish(operation).recorded();
+    }
+
+    private BookEvent.Canceled canceled(BookOrder order, CancelReason reason) {
+        return new BookEvent.Canceled(symbol, order.getOwner(), order.getOrderId(), order.getRemaining(), reason, !order.isWaiting());
     }
 
     public synchronized Result reduce(String owner, long orderId, long newQty) {
@@ -176,19 +258,32 @@ class Book {
         if (order == null || !order.getOwner().equals(owner)) {
             return new Result(false, listener.apply(List.of(new BookEvent.ReduceRejected(symbol, owner, orderId, newQty, RejectReason.UNKNOWN_ORDER))));
         }
-        if (newQty <= 0 || newQty >= order.getRemaining()) {
+        if (newQty < Math.max(1, order.getOrder().minFill()) || newQty >= order.getRemaining()) {
             return new Result(false, listener.apply(List.of(new BookEvent.ReduceRejected(symbol, owner, orderId, newQty, RejectReason.INVALID_QTY))));
         }
-
-        sideOf(order.getSide()).get(order.getPrice()).decrease(order, order.getRemaining() - newQty);
-        return new Result(true, listener.apply(List.of(
-            new BookEvent.Reduced(symbol, owner, orderId, newQty),
-            levelChanged(order.getSide(), order.getPrice()))));
+        return new Result(true, reduce(order, newQty));
     }
 
-    // Puts an order on the book, without notifying it. After a restart, in their original order to keep the priority
-    public synchronized void restore(BookEvent.Rested e) {
-        add(new BookOrder(e.participant(), e.orderId(), e.side(), e.order().price(), e.order().qty(), e.expiresAt()));
+    private CompletableFuture<Void> reduce(BookOrder order, long newQty) {
+        var operation = new Operation(order.getOrderId());
+        operation.events.add(new BookEvent.Reduced(symbol, order.getOwner(), order.getOrderId(), newQty, !order.isWaiting()));
+        if (order.isWaiting()) {
+            order.setRemaining(newQty);
+        } else {
+            sideOf(order.getSide()).get(order.getPrice()).decrease(order, order.getRemaining() - newQty);
+            operation.touched.add(new Place(order.getSide(), order.getPrice()));
+        }
+        return finish(operation).recorded();
+    }
+
+    // After a restart, without notifying it. They have to be in the order they were opened, to keep the priority
+    public synchronized void restore(BookEvent.Opened e) {
+        add(new BookOrder(e.participant(), e.orderId(), e.order()));
+    }
+
+    // Null if it never traded
+    public synchronized void restore(Long lastPrice) {
+        this.lastPrice = lastPrice;
     }
 
     public synchronized boolean isPaused() {
@@ -216,40 +311,70 @@ class Book {
         return levels;
     }
 
-    public synchronized List<BookEvent.Rested> restingOrders() {
-        var resting = new ArrayList<BookEvent.Rested>();
+    // By priority
+    public synchronized List<BookEvent.Opened> restingOrders() {
+        var resting = new ArrayList<BookEvent.Opened>();
         for (var side : Side.values()) {
             for (var level : sideOf(side).values()) {
-                for (var o : level.orders()) {
-                    resting.add(new BookEvent.Rested(symbol, o.getOwner(), o.getOrderId(), o.getSide(), new PriceQty(o.getPrice(), o.getRemaining()), o.getExpiresAt()));
-                }
+                for (var o : level.orders()) resting.add(opened(o));
             }
         }
         return resting;
     }
 
-    private BookEvent.LevelChanged levelChanged(Side side, long price) {
-        var level = sideOf(side).get(price);
+    // Also those that wait, oldest first
+    public synchronized List<BookEvent.Opened> openOrders(String owner) {
+        return ordersOf(owner).stream().map(this::opened).toList();
+    }
+
+    private List<BookOrder> ordersOf(String owner) {
+        return orders.values().stream().filter(o -> o.getOwner().equals(owner)).sorted(Comparator.comparingLong(BookOrder::getOrderId)).toList();
+    }
+
+    private BookEvent.Opened opened(BookOrder o) {
+        return new BookEvent.Opened(symbol, o.getOwner(), o.getOrderId(), o.terms());
+    }
+
+    private BookEvent.LevelChanged levelChanged(Place place) {
+        var level = sideOf(place.side()).get(place.price());
         long qty = level == null ? 0 : level.totalQty();
-        return new BookEvent.LevelChanged(symbol, side, price, qty, top(Side.BUY), top(Side.SELL));
+        return new BookEvent.LevelChanged(symbol, place.side(), place.price(), qty, top(Side.BUY), top(Side.SELL));
     }
 
     private void add(BookOrder order) {
-        sideOf(order.getSide()).computeIfAbsent(order.getPrice(), p -> new BookLevel()).add(order);
+        if (order.isWaiting()) waitingWith(order).add(order);
+        else sideOf(order.getSide()).computeIfAbsent(order.getPrice(), p -> new BookLevel()).add(order);
         orders.put(order.getOrderId(), order);
         if (order.getExpiresAt() != null) expiring.add(order);
+    }
+
+    private void remove(Operation operation, BookOrder order) {
+        remove(order);
+        if (!order.isWaiting()) operation.touched.add(new Place(order.getSide(), order.getPrice()));
     }
 
     private void remove(BookOrder order) {
         orders.remove(order.getOrderId());
         if (order.getExpiresAt() != null) expiring.remove(order);
+        if (order.isWaiting()) {
+            waitingWith(order).remove(order);
+            return;
+        }
         var levels = sideOf(order.getSide());
         BookLevel level = levels.get(order.getPrice());
         level.remove(order);
         if (level.isEmpty()) levels.remove(order.getPrice());
     }
 
+    private TreeSet<BookOrder> waitingWith(BookOrder order) {
+        return order.getOrder().trigger().above() != null ? waitingAbove : waitingBelow;
+    }
+
     private TreeMap<Long, BookLevel> sideOf(Side side) {
         return side == Side.BUY ? bids : asks;
+    }
+
+    private TreeMap<Long, BookLevel> opposite(Side side) {
+        return side == Side.BUY ? asks : bids;
     }
 }

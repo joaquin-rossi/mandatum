@@ -2,6 +2,7 @@ package mandatum.server;
 
 import java.io.IOException;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.Consumer;
 
 // Sends messages to one client from its own thread, in order. The exchange delivers every event from
 // a single thread, so it must never wait for a client: one that falls too far behind is dropped.
@@ -29,6 +30,20 @@ public final class Outbox<T> {
             close();
             Thread.startVirtualThread(onFailure);
         }
+    }
+
+    // What is added from the current thread waits for the client instead of dropping it. It leaves room, for what
+    // other threads add then
+    public Consumer<T> waitingHere() {
+        var here = Thread.currentThread();
+        return message -> {
+            try {
+                while (Thread.currentThread() == here && thread.isAlive() && pending.size() > MAX_PENDING / 2) Thread.sleep(5);
+            } catch (InterruptedException e) {
+                here.interrupt();
+            }
+            add(message);
+        };
     }
 
     public void close() {

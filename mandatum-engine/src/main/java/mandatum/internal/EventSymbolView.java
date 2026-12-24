@@ -8,15 +8,14 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import mandatum.PriceQty;
 import mandatum.Side;
-import mandatum.CancelReason;
 import mandatum.EventSubscription;
 import mandatum.SymbolEvent;
 
-class EventSymbolView implements BiConsumer<Instant, BookEvent> {
+class EventSymbolView implements EventDispatcher.BookListener {
     record Subscribing(EventSubscription subscription, Runnable start) {}
 
     private static final class TypedListener extends Listener<SymbolEvent> {
@@ -68,15 +67,15 @@ class EventSymbolView implements BiConsumer<Instant, BookEvent> {
     }
 
     @Override
-    public void accept(Instant time, BookEvent event) {
+    public void accept(long seq, Instant time, BookEvent event) {
         switch (event) {
             case BookEvent.Matched e -> matched(time, e);
-            case BookEvent.Rested e -> deliver(added(e));
-            case BookEvent.Reduced e -> deliver(new SymbolEvent.OrderModified(e.symbol(), e.orderId(), e.remaining()));
-            // It was not on the book
-            case BookEvent.Canceled e when e.reason() == CancelReason.CANNOT_MAKE -> {}
-            case BookEvent.Canceled e -> deliver(new SymbolEvent.OrderDeleted(e.symbol(), e.orderId()));
+            case BookEvent.Opened e when e.order().trigger() == null -> deliver(added(e));
+            case BookEvent.Reduced e when e.onBook() -> deliver(new SymbolEvent.OrderModified(e.symbol(), e.orderId(), e.remaining()));
+            case BookEvent.Replaced e when e.onBook() -> deliver(new SymbolEvent.OrderDeleted(e.symbol(), e.orderId()));
+            case BookEvent.Canceled e when e.onBook() -> deliver(new SymbolEvent.OrderDeleted(e.symbol(), e.orderId()));
             case BookEvent.LevelChanged e -> levelChanged(e);
+            // Those that are not on the book are nobody else's business
             default -> {}
         }
     }
@@ -97,8 +96,8 @@ class EventSymbolView implements BiConsumer<Instant, BookEvent> {
         }
     }
 
-    private static SymbolEvent.OrderAdded added(BookEvent.Rested r) {
-        return new SymbolEvent.OrderAdded(r.symbol(), r.orderId(), r.side(), r.order());
+    private static SymbolEvent.OrderAdded added(BookEvent.Opened r) {
+        return new SymbolEvent.OrderAdded(r.symbol(), r.orderId(), r.order().side(), new PriceQty(r.order().price(), r.order().qty()));
     }
 
     private void deliver(SymbolEvent event) {

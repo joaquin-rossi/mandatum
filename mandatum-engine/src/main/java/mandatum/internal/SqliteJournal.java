@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.LongConsumer;
 
 import mandatum.ExchangeHistory;
 
@@ -28,11 +29,13 @@ import mandatum.ExchangeHistory;
 // cut is taken from the history.
 // After a failed write no more operations are accepted.
 class SqliteJournal implements Journal {
-    private static final int VERSION = 7;
+    private static final int VERSION = 8;
+    // The first one with the history apart
+    private static final int HISTORY_VERSION = 7;
     private static final int MAX_BATCH = 1_000;
     private static final int UPGRADE_BATCH = 10_000;
 
-    private record Item(Entry entry, Runnable then, CompletableFuture<Void> done) {}
+    private record Item(Entry entry, LongConsumer then, CompletableFuture<Void> done) {}
 
     private static final Item STOP = new Item(null, null, null);
 
@@ -96,7 +99,7 @@ class SqliteJournal implements Journal {
     }
 
     @Override
-    public CompletableFuture<Void> append(Entry entry, Runnable then) {
+    public CompletableFuture<Void> append(Entry entry, LongConsumer then) {
         var item = new Item(entry, then, new CompletableFuture<>());
         queue.add(item);
         if (stopped) failQueued();
@@ -207,7 +210,7 @@ class SqliteJournal implements Journal {
                 version = row.getInt(1);
             }
             if (version > VERSION) throw new SQLException("Written by a newer version: " + version);
-            if (version < VERSION && !historyFiles(historyDir).isEmpty()) {
+            if (version < HISTORY_VERSION && !historyFiles(historyDir).isEmpty()) {
                 throw new IllegalStateException("The history is not of " + file + ": move or delete " + historyDir);
             }
             if (version == 0) {
@@ -215,7 +218,9 @@ class SqliteJournal implements Journal {
                 createTables(connection);
                 statement.execute("PRAGMA user_version = " + VERSION);
                 statement.execute("COMMIT");
-            } else if (version < VERSION) {
+            } else if (version == HISTORY_VERSION) {
+                upgradeOrders(connection);
+            } else if (version < HISTORY_VERSION) {
                 // What an upgrade that did not end left
                 deleteDir(upgraded);
                 upgrade(connection, version, upgraded);
@@ -225,7 +230,7 @@ class SqliteJournal implements Journal {
             Files.deleteIfExists(historyDir);
             Files.move(upgraded, historyDir);
         }
-        if (version > 0 && version < VERSION) compact();
+        if (version > 0 && version < HISTORY_VERSION) compact();
     }
 
     // In a new connection, as it needs one without statements
@@ -241,6 +246,24 @@ class SqliteJournal implements Journal {
         PositionTable.create(connection);
     }
 
+    // Version 7 had no triggers, and the orders could not change
+    private static void upgradeOrders(Connection connection) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            statement.execute("BEGIN IMMEDIATE");
+            statement.execute("ALTER TABLE symbol ADD COLUMN last_price INTEGER");
+            statement.execute("UPDATE symbol SET last_price = (SELECT close FROM candle WHERE symbol = name ORDER BY minute DESC LIMIT 1)");
+            statement.execute("DROP INDEX open_order_participant");
+            statement.execute("ALTER TABLE open_order RENAME TO old_open_order");
+            createTables(connection);
+            statement.execute("""
+                INSERT INTO open_order (position, order_id, symbol, participant, side, price, remaining, can_take, can_make, min_fill, expires_at)
+                SELECT position, order_id, symbol, participant, side, price, remaining, 1, 1, 0, expires_at FROM old_open_order""");
+            statement.execute("DROP TABLE old_open_order");
+            statement.execute("PRAGMA user_version = " + VERSION);
+            statement.execute("COMMIT");
+        }
+    }
+
     // Until version 6 every event was in a table here. The rest is built again from them, except the symbols: the
     // first version had only the events, the fourth no decimals yet, and the fifth could not pause.
     private static void upgrade(Connection connection, int version, Path historyDir) throws SQLException {
@@ -248,6 +271,7 @@ class SqliteJournal implements Journal {
             statement.execute("BEGIN IMMEDIATE");
             if (version >= 2 && version <= 4) statement.execute("ALTER TABLE symbol ADD COLUMN decimals INTEGER NOT NULL DEFAULT 0");
             if (version >= 2 && version <= 5) statement.execute("ALTER TABLE symbol ADD COLUMN paused INTEGER NOT NULL DEFAULT 0");
+            if (version >= 2) statement.execute("ALTER TABLE symbol ADD COLUMN last_price INTEGER");
             for (var table : List.of("open_order", "next_id", "candle", "position")) statement.execute("DROP TABLE IF EXISTS " + table);
             createTables(connection);
 
@@ -312,7 +336,7 @@ class SqliteJournal implements Journal {
             if (missing.isEmpty()) continue;
             var day = LocalDate.parse(f.getFileName().toString().replace(".db", ""));
             for (var r : missing) days.add(day, r);
-            saveState(HistoryTables.operations(missing), missing.getLast().seq());
+            saveState(() -> new Recovery(tables, this::apply).apply(missing), missing.getLast().seq());
         }
     }
 
@@ -325,10 +349,12 @@ class SqliteJournal implements Journal {
                 batch.add(queue.take());
                 queue.drainTo(batch, MAX_BATCH - 1);
                 stop = batch.remove(STOP);
+                long seq = tables.lastSeq();
                 write(batch);
                 for (var item : batch) {
-                    item.then().run();
+                    item.then().accept(seq);
                     item.done().complete(null);
+                    if (item.entry() != null) seq += item.entry().events().stream().filter(HistoryTables::includes).count();
                 }
             }
         } catch (Throwable e) {
@@ -361,7 +387,9 @@ class SqliteJournal implements Journal {
         if (!symbols.isEmpty()) saveSymbols(symbols);
         if (events.isEmpty()) return;
         historyWriter.write(events);
-        saveState(operations, seq);
+        saveState(() -> {
+            for (var entry : operations) apply(entry);
+        }, seq);
     }
 
     // They are only here, so they have to be on disk; and before the history, which may have orders of a new one
@@ -374,16 +402,22 @@ class SqliteJournal implements Journal {
         }
     }
 
-    private void saveState(List<Entry> operations, long lastSeq) throws SQLException {
+    private interface Changes {
+        void make() throws SQLException;
+    }
+
+    private void apply(Entry entry) throws SQLException {
+        tables.apply(entry);
+        candles.apply(entry);
+        positions.apply(entry);
+    }
+
+    private void saveState(Changes changes, long lastSeq) throws SQLException {
         try (var statement = connection.createStatement()) {
             statement.execute("PRAGMA synchronous = NORMAL");
             // Immediate: waits for its turn when another connection is writing
             statement.execute("BEGIN IMMEDIATE");
-            for (var entry : operations) {
-                tables.apply(entry);
-                candles.apply(entry);
-                positions.apply(entry);
-            }
+            changes.make();
             days.save();
             tables.saveProgress(lastSeq);
             statement.execute("COMMIT");

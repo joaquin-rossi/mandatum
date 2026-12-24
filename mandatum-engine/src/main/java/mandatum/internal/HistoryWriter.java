@@ -79,9 +79,9 @@ class HistoryWriter implements AutoCloseable {
             while (row.next()) names.put(row.getString("name"), row.getLong("id"));
         }
         addName = connection.prepareStatement("INSERT INTO name VALUES (?, ?)");
-        addOrder = connection.prepareStatement("INSERT INTO \"order\" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        addOrder = connection.prepareStatement("INSERT INTO \"order\" VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         addTrade = connection.prepareStatement("INSERT INTO trade VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        addChange = connection.prepareStatement("INSERT INTO order_change VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        addChange = connection.prepareStatement("INSERT INTO order_change VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
         this.day = day;
     }
 
@@ -92,11 +92,14 @@ class HistoryWriter implements AutoCloseable {
             case BookEvent.Matched e -> insert(addTrade, e.tradeId(), r.seq(), HistoryTables.micros(r.time()), id(e.symbol()), e.fill().price(), e.fill().qty(),
                 e.takerSide().name(), id(e.taker().participant()), e.taker().orderId(), e.taker().remaining(),
                 id(e.maker().participant()), e.maker().orderId(), e.maker().remaining());
-            case BookEvent.Reduced e -> change(r, e.symbol(), e.participant(), e.orderId(), e.remaining(), null);
-            case BookEvent.Canceled e -> change(r, e.symbol(), e.participant(), e.orderId(), e.remaining(), e.reason());
-            case BookEvent.CancelRejected e -> change(r, e.symbol(), e.participant(), e.orderId(), null, e.reason());
-            case BookEvent.ReduceRejected e -> change(r, e.symbol(), e.participant(), e.orderId(), e.newQty(), e.reason());
-            case BookEvent.Rested e -> {}
+            case BookEvent.Triggered e -> change(r, e.symbol(), e.participant(), e.orderId(), null, null, null);
+            case BookEvent.Reduced e -> change(r, e.symbol(), e.participant(), e.orderId(), e.remaining(), null, null);
+            case BookEvent.Replaced e -> change(r, e.symbol(), e.participant(), e.orderId(), e.remaining(), e.price(), null);
+            case BookEvent.Canceled e -> change(r, e.symbol(), e.participant(), e.orderId(), e.remaining(), null, e.reason());
+            case BookEvent.CancelRejected e -> change(r, e.symbol(), e.participant(), e.orderId(), null, null, e.reason());
+            case BookEvent.ReduceRejected e -> change(r, e.symbol(), e.participant(), e.orderId(), e.newQty(), null, e.reason());
+            case BookEvent.ReplaceRejected e -> change(r, e.symbol(), e.participant(), e.orderId(), e.newQty(), e.newPrice(), e.reason());
+            case BookEvent.Opened e -> {}
             case BookEvent.LevelChanged e -> {}
         }
     }
@@ -104,12 +107,13 @@ class HistoryWriter implements AutoCloseable {
     private void order(long seq, Instant time, String symbol, String participant, long orderId, Order o, RejectReason rejection) throws SQLException {
         insert(addOrder, orderId, seq, HistoryTables.micros(time), id(symbol), id(participant), o.side().name(), o.qty(), o.price(),
             o.canTake(), o.canMake(), o.minFill(),
-            o.expiresAt() == null ? null : HistoryTables.micros(o.expiresAt()), rejection == null ? null : rejection.name());
+            o.expiresAt() == null ? null : HistoryTables.micros(o.expiresAt()), rejection == null ? null : rejection.name(),
+            o.trigger() == null ? null : o.trigger().above(), o.trigger() == null ? null : o.trigger().below());
     }
 
-    private void change(Recorded r, String symbol, String participant, long orderId, Long remaining, Enum<?> reason) throws SQLException {
+    private void change(Recorded r, String symbol, String participant, long orderId, Long remaining, Long price, Enum<?> reason) throws SQLException {
         insert(addChange, r.seq(), HistoryTables.micros(r.time()), r.event().getClass().getSimpleName(), id(symbol), id(participant), orderId, remaining,
-            reason == null ? null : reason.name());
+            reason == null ? null : reason.name(), price);
     }
 
     private long id(String name) throws SQLException {

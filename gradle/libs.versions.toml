@@ -2,12 +2,14 @@
 junit-jupiter = "6.0.1"
 lombok = "1.18.48"
 sqlite-jdbc = "3.53.4.0"
+springdoc = "3.3.1"
 spring-boot = "4.2.1"
 spring-dependency-management = "1.1.7"
 
 [libraries]
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+springdoc-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
 sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 
 [plugins]

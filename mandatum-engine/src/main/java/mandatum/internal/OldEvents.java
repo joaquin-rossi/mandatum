@@ -50,9 +50,9 @@ final class OldEvents {
             case "Matched" -> new BookEvent.Matched(symbol, row.getLong("trade_id"), priceQty(row), side(row),
                 new BookEvent.MatchedOrder(row.getString("book_participant"), row.getLong("book_order_id"), row.getLong("book_remaining")),
                 new BookEvent.MatchedOrder(participant, orderId, remaining));
-            case "Rested" -> new BookEvent.Rested(symbol, participant, orderId, side(row), priceQty(row), null);
-            case "Reduced" -> new BookEvent.Reduced(symbol, participant, orderId, remaining);
-            case "Canceled" -> new BookEvent.Canceled(symbol, participant, orderId, remaining, cancelReason(row));
+            case "Rested" -> new BookEvent.Opened(symbol, participant, orderId, new Order(side(row), priceQty(row)));
+            case "Reduced" -> new BookEvent.Reduced(symbol, participant, orderId, remaining, true);
+            case "Canceled" -> new BookEvent.Canceled(symbol, participant, orderId, remaining, cancelReason(row), true);
             case "Rejected" -> new BookEvent.Rejected(symbol, participant, orderId, new Order(side(row), priceQty(row)), reason(row));
             case "CancelRejected" -> new BookEvent.CancelRejected(symbol, participant, orderId, reason(row));
             case "ReduceRejected" -> new BookEvent.ReduceRejected(symbol, participant, orderId, remaining, reason(row));

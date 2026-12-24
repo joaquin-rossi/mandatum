@@ -9,6 +9,7 @@ import mandatum.PriceQty;
 import mandatum.RejectReason;
 import mandatum.Side;
 import mandatum.TradeDetails;
+import mandatum.TradeReport;
 
 sealed interface BookEvent {
     String symbol();
@@ -44,6 +45,10 @@ sealed interface BookEvent {
             return takerSide == Side.BUY ? maker : taker;
         }
 
+        TradeReport report(Instant time) {
+            return new TradeReport(tradeId, time, symbol, fill, takerSide, buyer().participant(), buyer().orderId(), seller().participant(), seller().orderId());
+        }
+
         // As the participant can see it: only with their own orders
         TradeDetails details(Instant time, String participant) {
             var own = Stream.of(maker, taker)
@@ -54,21 +59,41 @@ sealed interface BookEvent {
         }
     }
 
-    record Rested(
+    // It is on the book, or waiting if it has a trigger. order: its current terms, where the qty is what is left
+    record Opened(
         String symbol,
         String participant,
         long orderId,
-        Side side,
-        PriceQty order,
-        Instant expiresAt
+        Order order
     ) implements BookEvent {
     }
 
+    // Its trigger fired, so it enters
+    record Triggered(
+        String symbol,
+        String participant,
+        long orderId
+    ) implements BookEvent {
+    }
+
+    // onBook: false if it was waiting or entering. It is only known when it happens, not in the history
     record Reduced(
         String symbol,
         String participant,
         long orderId,
-        long remaining
+        long remaining,
+        boolean onBook
+    ) implements BookEvent {
+    }
+
+    // It enters again with these terms, unless it was waiting
+    record Replaced(
+        String symbol,
+        String participant,
+        long orderId,
+        long remaining,
+        Long price,
+        boolean onBook
     ) implements BookEvent {
     }
 
@@ -77,7 +102,8 @@ sealed interface BookEvent {
         String participant,
         long orderId,
         long remaining,
-        CancelReason reason
+        CancelReason reason,
+        boolean onBook
     ) implements BookEvent {
     }
 
@@ -114,6 +140,16 @@ sealed interface BookEvent {
         String participant,
         long orderId,
         long newQty,
+        RejectReason reason
+    ) implements BookEvent {
+    }
+
+    record ReplaceRejected(
+        String symbol,
+        String participant,
+        long orderId,
+        Long newQty,
+        Long newPrice,
         RejectReason reason
     ) implements BookEvent {
     }

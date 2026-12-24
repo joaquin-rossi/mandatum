@@ -9,23 +9,29 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 import mandatum.Candle;
 import mandatum.ExchangeHistory;
+import mandatum.HistoryGoneException;
 import mandatum.OrderDetails;
 import mandatum.Position;
 import mandatum.TradeDetails;
+import mandatum.TradeReport;
 import mandatum.TraderEvent;
 
 import lombok.RequiredArgsConstructor;
 
 // Looks everything up in the databases each time, so it takes no memory. Every query uses an index.
 // The days whose file is not there any more are left out.
+// What takes several queries only sees up to the last event there was before the first one, for it not to have an event
+// without one that was before it.
 @RequiredArgsConstructor
 class SqliteHistory implements ExchangeHistory, AutoCloseable {
     private static final int MAX_OPEN_DAYS = 8;
@@ -38,10 +44,15 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     private static final String CANDLES = "SELECT * FROM candle WHERE symbol = ? AND minute >= ? ORDER BY minute";
     // With the column that has the participant
     private static final String EVENTS = "WHERE %s = (SELECT id FROM name WHERE name = ?) AND seq < ? ORDER BY seq DESC LIMIT ?";
-    private static final String ORDERS_OF = HistoryTables.ORDERS + EVENTS.formatted("participant");
-    private static final String TRADES_TAKEN_BY = HistoryTables.TRADES + EVENTS.formatted("taker");
-    private static final String TRADES_MADE_BY = HistoryTables.TRADES + EVENTS.formatted("maker");
-    private static final String CHANGES_OF = HistoryTables.CHANGES + EVENTS.formatted("participant");
+    private static final String EVENTS_AFTER = "WHERE %s = (SELECT id FROM name WHERE name = ?) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?";
+
+    private record Source(String select, String participant, HistoryTables.RowReader reader) {}
+
+    private static final List<Source> SOURCES = List.of(
+        new Source(HistoryTables.ORDERS, "participant", HistoryTables::order),
+        new Source(HistoryTables.TRADES, "taker", HistoryTables::trade),
+        new Source(HistoryTables.TRADES, "maker", HistoryTables::trade),
+        new Source(HistoryTables.CHANGES, "participant", HistoryTables::change));
 
     private final Connection state;
     private final Path dir;
@@ -51,15 +62,16 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
 
     @Override
     public Optional<OrderDetails> order(String participant, long orderId) {
+        long last = lastSeq();
         for (var day : days.withOrder(orderId)) {
-            var submitted = events(day, HistoryTables.ORDERS + "WHERE order_id = ?", HistoryTables::order, orderId);
+            var submitted = events(day, HistoryTables.ORDERS + "WHERE order_id = ? AND seq <= ?", HistoryTables::order, orderId, last);
             if (submitted.isEmpty()) continue;
             var history = traderEvents(submitted.getFirst().event(), participant).stream()
                 .flatMap(e -> OrderHistory.startedBy(participant, e).stream()).findFirst();
             history.ifPresent(h -> {
                 add(h, participant, submitted);
                 for (var later : days.from(day)) {
-                    if (h.isOpen()) add(h, participant, orderEvents(later, orderId));
+                    if (h.isOpen()) add(h, participant, orderEvents(later, orderId, last));
                 }
             });
             return history.map(OrderHistory::details);
@@ -67,9 +79,9 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
         return Optional.empty();
     }
 
-    private List<Recorded> orderEvents(LocalDate day, long orderId) {
-        var events = events(day, HistoryTables.TRADES + "WHERE taker_order = ? OR maker_order = ?", HistoryTables::trade, orderId, orderId);
-        events.addAll(events(day, HistoryTables.CHANGES + "WHERE order_id = ?", HistoryTables::change, orderId));
+    private List<Recorded> orderEvents(LocalDate day, long orderId, long last) {
+        var events = events(day, HistoryTables.TRADES + "WHERE (taker_order = ? OR maker_order = ?) AND seq <= ?", HistoryTables::trade, orderId, orderId, last);
+        events.addAll(events(day, HistoryTables.CHANGES + "WHERE order_id = ? AND seq <= ?", HistoryTables::change, orderId, last));
         events.sort(Comparator.comparingLong(Recorded::seq));
         return events;
     }
@@ -88,7 +100,7 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
             var open = new ArrayList<TraderEvent.Open>();
             while (rows.next()) {
                 var o = StateTables.order(rows);
-                open.add(new TraderEvent.Open(o.symbol(), o.orderId(), o.side(), o.order(), o.expiresAt()));
+                open.add(new TraderEvent.Open(o.symbol(), o.orderId(), o.order()));
             }
             return open;
         }, participant);
@@ -146,22 +158,72 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
 
     @Override
     public List<OrderDetails.Change> events(String participant, long before, int limit) {
+        long end = Math.min(before, lastSeq() + 1);
         var changes = new ArrayList<OrderDetails.Change>();
-        for (var day : days.before(before)) {
+        for (var day : days.before(end)) {
             int missing = limit - changes.size();
             if (missing == 0) break;
-            // Each stops at the limit by itself, instead of sorting everything the participant ever did
-            var newest = new TreeMap<Long, Recorded>(Comparator.reverseOrder());
-            events(day, ORDERS_OF, HistoryTables::order, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
-            events(day, TRADES_TAKEN_BY, HistoryTables::trade, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
-            events(day, TRADES_MADE_BY, HistoryTables::trade, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
-            events(day, CHANGES_OF, HistoryTables::change, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
-            newest.values().stream()
-                .flatMap(r -> traderEvents(r.event(), participant).reversed().stream().map(e -> new OrderDetails.Change(r.seq(), r.time(), e)))
+            merged(day, EVENTS, missing, participant, end).descendingMap().values().stream()
+                .flatMap(r -> changes(r, participant).reversed().stream())
                 .limit(missing)
                 .forEach(changes::add);
         }
         return changes;
+    }
+
+    @Override
+    public List<OrderDetails.Change> eventsAfter(String participant, long after, int limit) {
+        long last = lastSeq();
+        if (after > last) throw new IllegalArgumentException("There is no event " + after);
+        var changes = new ArrayList<OrderDetails.Change>();
+        for (var day : days.after(after)) {
+            int missing = limit - changes.size();
+            if (missing <= 0) break;
+            checkExists(day);
+            merged(day, EVENTS_AFTER, missing, participant, after, last).values().stream()
+                .limit(missing)
+                .flatMap(r -> changes(r, participant).stream())
+                .forEach(changes::add);
+        }
+        return changes;
+    }
+
+    private long lastSeq() {
+        return queryState("SELECT last_seq FROM progress", rows -> rows.getLong(1));
+    }
+
+    private void checkExists(LocalDate day) {
+        if (Files.notExists(HistoryWriter.file(dir, day))) throw new HistoryGoneException(day);
+    }
+
+    // By seq. Each source stops at the limit by itself, instead of sorting everything the participant ever did
+    private TreeMap<Long, Recorded> merged(LocalDate day, String condition, int limit, Object... params) {
+        var merged = new TreeMap<Long, Recorded>();
+        var all = Arrays.copyOf(params, params.length + 1);
+        all[params.length] = limit;
+        for (var s : SOURCES) {
+            events(day, s.select() + condition.formatted(s.participant()), s.reader(), all).forEach(r -> merged.put(r.seq(), r));
+        }
+        return merged;
+    }
+
+    private static List<OrderDetails.Change> changes(Recorded r, String participant) {
+        return traderEvents(r.event(), participant).stream().map(e -> new OrderDetails.Change(r.seq(), r.time(), e)).toList();
+    }
+
+    // With its own connection, as it may take long
+    @Override
+    public void trades(LocalDate day, Consumer<TradeReport> consumer) {
+        if (!days.contains(day)) return;
+        checkExists(day);
+        try (var connection = SqliteJournal.connectReader(HistoryWriter.file(dir, day))) {
+            query(connection, HistoryTables.TRADES + "ORDER BY trade_id", rows -> {
+                while (rows.next()) consumer.accept(HistoryTables.trade(rows).report(HistoryTables.time(rows.getLong("time"))));
+                return null;
+            });
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot read the history of " + day, e);
+        }
     }
 
     private static List<TraderEvent> traderEvents(BookEvent event, String participant) {

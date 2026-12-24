@@ -5,9 +5,11 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 import mandatum.CancelReason;
-import mandatum.PriceQty;
+import mandatum.Order;
 import mandatum.Side;
 
 // The state the events in the history lead to, so opening the exchange reads only what is open now, however
@@ -19,9 +21,11 @@ class StateTables {
             position INTEGER PRIMARY KEY,
             name TEXT NOT NULL UNIQUE,
             decimals INTEGER NOT NULL DEFAULT 0,
-            paused INTEGER NOT NULL DEFAULT 0
+            paused INTEGER NOT NULL DEFAULT 0,
+            last_price INTEGER
         )""",
-        // position: when it got on the book, which gives its priority among the orders at its price
+        // Those on the book, and those waiting for their trigger. position: when it got there, which gives its priority
+        // among the orders at its price
         """
         CREATE TABLE IF NOT EXISTS open_order (
             position INTEGER PRIMARY KEY,
@@ -29,9 +33,14 @@ class StateTables {
             symbol TEXT NOT NULL,
             participant TEXT NOT NULL,
             side TEXT NOT NULL,
-            price INTEGER NOT NULL,
+            price INTEGER,
             remaining INTEGER NOT NULL,
-            expires_at INTEGER
+            can_take INTEGER NOT NULL,
+            can_make INTEGER NOT NULL,
+            min_fill INTEGER NOT NULL,
+            expires_at INTEGER,
+            trigger_above INTEGER,
+            trigger_below INTEGER
         )""",
         "CREATE INDEX IF NOT EXISTS open_order_participant ON open_order (participant, order_id)",
         // last_seq: the last event of the history that is included here
@@ -52,6 +61,9 @@ class StateTables {
     private final PreparedStatement updateOrder;
     private final PreparedStatement removeOrder;
     private final PreparedStatement updateProgress;
+    private final PreparedStatement findOrder;
+    private final PreparedStatement updateLastPrice;
+    private final Map<String, Long> newLastPrices = new HashMap<>();
     private long lastSeq;
     private long nextOrderId;
     private long nextTradeId;
@@ -60,9 +72,12 @@ class StateTables {
         addSymbol = connection.prepareStatement("INSERT INTO symbol (name, decimals) VALUES (?, ?)");
         updateDecimals = connection.prepareStatement("UPDATE symbol SET decimals = ? WHERE name = ?");
         updatePaused = connection.prepareStatement("UPDATE symbol SET paused = ? WHERE name = ?");
-        addOrder = connection.prepareStatement("INSERT INTO open_order (order_id, symbol, participant, side, price, remaining, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        addOrder = connection.prepareStatement("INSERT INTO open_order (order_id, symbol, participant, side, price, remaining, can_take, can_make, min_fill, expires_at, trigger_above, trigger_below) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         updateOrder = connection.prepareStatement("UPDATE open_order SET remaining = ? WHERE order_id = ?");
         removeOrder = connection.prepareStatement("DELETE FROM open_order WHERE order_id = ?");
+        findOrder = connection.prepareStatement("SELECT * FROM open_order WHERE order_id = ?");
+        updateLastPrice = connection.prepareStatement("UPDATE symbol SET last_price = ? WHERE name = ?");
         updateProgress = connection.prepareStatement("UPDATE progress SET last_seq = ?, next_order_id = ?, next_trade_id = ?");
         try (var statement = connection.createStatement(); var row = statement.executeQuery("SELECT * FROM progress")) {
             row.next();
@@ -107,26 +122,45 @@ class StateTables {
             case BookEvent.Rejected e -> nextOrderId = Math.max(nextOrderId, e.orderId() + 1);
             case BookEvent.Matched e -> {
                 nextTradeId = Math.max(nextTradeId, e.tradeId() + 1);
+                newLastPrices.put(e.symbol(), e.fill().price());
                 setRemaining(e.maker().orderId(), e.maker().remaining());
             }
-            case BookEvent.Rested e -> {
+            case BookEvent.Opened e -> {
+                var o = e.order();
                 addOrder.setLong(1, e.orderId());
                 addOrder.setString(2, e.symbol());
                 addOrder.setString(3, e.participant());
-                addOrder.setString(4, e.side().name());
-                addOrder.setLong(5, e.order().price());
-                addOrder.setLong(6, e.order().qty());
-                addOrder.setObject(7, e.expiresAt() == null ? null : HistoryTables.micros(e.expiresAt()));
+                addOrder.setString(4, o.side().name());
+                addOrder.setObject(5, o.price());
+                addOrder.setLong(6, o.qty());
+                addOrder.setBoolean(7, o.canTake());
+                addOrder.setBoolean(8, o.canMake());
+                addOrder.setLong(9, o.minFill());
+                addOrder.setObject(10, o.expiresAt() == null ? null : HistoryTables.micros(o.expiresAt()));
+                addOrder.setObject(11, o.trigger() == null ? null : o.trigger().above());
+                addOrder.setObject(12, o.trigger() == null ? null : o.trigger().below());
                 updateOne(addOrder);
             }
             case BookEvent.Reduced e -> setRemaining(e.orderId(), e.remaining());
-            // It was not on the book
-            case BookEvent.Canceled e when e.reason() == CancelReason.CANNOT_MAKE -> {}
-            case BookEvent.Canceled e -> setRemaining(e.orderId(), 0);
+            // If it is still open, an Opened follows
+            case BookEvent.Triggered e -> setRemaining(e.orderId(), 0);
+            case BookEvent.Replaced e -> setRemaining(e.orderId(), 0);
+            case BookEvent.Canceled e -> {
+                if (wasOpen(e.reason())) setRemaining(e.orderId(), 0);
+            }
             case BookEvent.CancelRejected e -> {}
             case BookEvent.ReduceRejected e -> {}
+            case BookEvent.ReplaceRejected e -> {}
             case BookEvent.LevelChanged e -> {}
         }
+    }
+
+    // Otherwise it was entering
+    private static boolean wasOpen(CancelReason reason) {
+        return switch (reason) {
+            case REQUESTED, SELF_TRADE, EXPIRED -> true;
+            case CANNOT_MAKE, MIN_FILL, WOULD_TAKE -> false;
+        };
     }
 
     private void setRemaining(long orderId, long remaining) throws SQLException {
@@ -146,6 +180,12 @@ class StateTables {
         updateProgress.setLong(2, nextOrderId);
         updateProgress.setLong(3, nextTradeId);
         updateOne(updateProgress);
+        for (var last : newLastPrices.entrySet()) {
+            updateLastPrice.setLong(1, last.getValue());
+            updateLastPrice.setString(2, last.getKey());
+            updateOne(updateLastPrice);
+        }
+        newLastPrices.clear();
     }
 
     long lastSeq() {
@@ -158,24 +198,39 @@ class StateTables {
         if (rows != 1) throw new SQLException("Inconsistent state: " + rows + " rows changed instead of 1");
     }
 
-    static BookEvent.Rested order(ResultSet row) throws SQLException {
+    // As it is in the table, which has to have it
+    BookEvent.Opened order(long orderId) throws SQLException {
+        findOrder.setLong(1, orderId);
+        try (var row = findOrder.executeQuery()) {
+            if (!row.next()) throw new SQLException("Inconsistent state: order " + orderId + " is not open");
+            return order(row);
+        }
+    }
+
+    static BookEvent.Opened order(ResultSet row) throws SQLException {
         var expiresAt = HistoryTables.nullable(row, "expires_at");
-        return new BookEvent.Rested(row.getString("symbol"), row.getString("participant"), row.getLong("order_id"),
-            Side.valueOf(row.getString("side")), new PriceQty(row.getLong("price"), row.getLong("remaining")),
-            expiresAt == null ? null : HistoryTables.time(expiresAt));
+        return new BookEvent.Opened(row.getString("symbol"), row.getString("participant"), row.getLong("order_id"),
+            new Order(Side.valueOf(row.getString("side")), row.getLong("remaining"), HistoryTables.nullable(row, "price"),
+                row.getBoolean("can_take"), row.getBoolean("can_make"), row.getLong("min_fill"),
+                expiresAt == null ? null : HistoryTables.time(expiresAt),
+                HistoryTables.trigger(HistoryTables.nullable(row, "trigger_above"), HistoryTables.nullable(row, "trigger_below"))));
     }
 
     Journal.State read(Connection connection) throws SQLException {
         var symbols = new ArrayList<ExchangeUpdate.SymbolCreated>();
-        var orders = new ArrayList<BookEvent.Rested>();
+        var lastPrices = new HashMap<String, Long>();
+        var orders = new ArrayList<BookEvent.Opened>();
         try (var statement = connection.createStatement()) {
             try (var row = statement.executeQuery("SELECT * FROM symbol ORDER BY position")) {
-                while (row.next()) symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals"), row.getBoolean("paused")));
+                while (row.next()) {
+                    symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals"), row.getBoolean("paused")));
+                    lastPrices.put(row.getString("name"), HistoryTables.nullable(row, "last_price"));
+                }
             }
             try (var row = statement.executeQuery("SELECT * FROM open_order ORDER BY position")) {
                 while (row.next()) orders.add(order(row));
             }
         }
-        return new Journal.State(symbols, orders, nextOrderId, nextTradeId);
+        return new Journal.State(symbols, lastPrices, orders, nextOrderId, nextTradeId);
     }
 }

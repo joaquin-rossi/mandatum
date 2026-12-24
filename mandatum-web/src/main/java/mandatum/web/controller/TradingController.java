@@ -43,12 +43,21 @@ public class TradingController {
         }
     }
 
-    // What the order form is filled with when the order was not accepted
-    public record OrderInput(String side, Long qty, BigDecimal price, boolean canTake, boolean canMake, Long minFill, Instant expiresAt) implements Serializable {
-        static final OrderInput EMPTY = new OrderInput("BUY", null, null, true, true, null, null);
+    // What the order form is filled with when the order was not accepted. trigger: above, below or empty
+    public record OrderInput(String side, Long qty, BigDecimal price, boolean canTake, boolean canMake, Long minFill, Instant expiresAt,
+                             String trigger, BigDecimal triggerPrice) implements Serializable {
+        static final OrderInput EMPTY = new OrderInput("BUY", null, null, true, true, null, null, "", null);
 
         NewOrder order(String symbol, int decimals) {
-            return new NewOrder(symbol, side, qty == null ? 0 : qty, price == null ? null : units(price, decimals), canTake, canMake, minFill == null ? 0 : minFill, expiresAt);
+            return new NewOrder(symbol, side, qty == null ? 0 : qty, price == null ? null : units(price, decimals), canTake, canMake, minFill == null ? 0 : minFill, expiresAt,
+                trigger(decimals));
+        }
+
+        private NewOrder.Trigger trigger(int decimals) {
+            if (trigger == null || trigger.isEmpty()) return null;
+            if (triggerPrice == null) throw new MandatumClient.RequestFailedException("The trigger needs a price");
+            long units = units(triggerPrice, decimals);
+            return trigger.equals("above") ? new NewOrder.Trigger(units, null) : new NewOrder.Trigger(null, units);
         }
     }
 
@@ -112,7 +121,7 @@ public class TradingController {
             redirect.addFlashAttribute("notice", new OrderNotice(false, "", result.orderId(),
                 " submitted: " + Format.side(order.side()) + " " + Format.number(order.qty()) + " " + symbol
                     + (order.price() == null ? " at any price" : " @ " + Format.price(order.price(), book.decimals()))
-                    + (result.filled() > 0 || !order.canMake() ? ". " + Format.number(result.filled()) + " traded" : ""), result.selfTrades()));
+                    + (result.filled() > 0 || (!order.canMake() && order.trigger() == null) ? ". " + Format.number(result.filled()) + " traded" : ""), result.selfTrades()));
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("orderError", e.getMessage());
             redirect.addFlashAttribute("order", input);
@@ -126,8 +135,9 @@ public class TradingController {
         var book = market.book(symbol);
         if (book.isPresent() && (input.price() != null || !input.canMake())) {
             try {
+                var last = book.get().lastTrade() == null ? null : book.get().lastTrade().price();
                 var own = client.openOrders(user.getToken()).stream().filter(o -> o.symbol().equals(symbol)).toList();
-                model.addAttribute("estimate", OrderEstimate.of(book.get().depth(), own, input.order(symbol, book.get().decimals())));
+                model.addAttribute("estimate", OrderEstimate.of(book.get().depth(), last, own, input.order(symbol, book.get().decimals())));
                 model.addAttribute("decimals", book.get().decimals());
             } catch (MandatumClient.RequestFailedException e) {
                 // Sending the order tells why
@@ -169,14 +179,20 @@ public class TradingController {
         return "redirect:" + safe(back);
     }
 
-    @PostMapping("/orders/{orderId}/reduce")
-    String reduce(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, @RequestParam long qty,
-                  @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+    // qty, price: missing for what does not change
+    @PostMapping("/orders/{orderId}/change")
+    String change(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, @RequestParam String symbol,
+                  @RequestParam(required = false) Long qty, @RequestParam(required = false) BigDecimal price, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
-            client.reduce(user.getToken(), orderId, qty);
-            redirect.addFlashAttribute("notice", new OrderNotice(false, "", orderId, " reduced to " + Format.number(qty)));
+            if (qty == null && price == null) throw new MandatumClient.RequestFailedException("Write the new quantity, the new price or both");
+            int decimals = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol)).decimals();
+            var units = price == null ? null : units(price, decimals);
+            var result = client.change(user.getToken(), orderId, qty, units);
+            redirect.addFlashAttribute("notice", new OrderNotice(false, "", orderId, " changed to "
+                + (qty == null ? "a price of " : Format.number(qty) + (units == null ? "" : " @ ")) + (units == null ? "" : Format.price(units, decimals))
+                + (result.filled() > 0 ? ". " + Format.number(result.filled()) + " traded" : ""), result.selfTrades()));
         } catch (MandatumClient.RequestFailedException e) {
-            redirect.addFlashAttribute("notice", new OrderNotice(true, "", orderId, " not reduced. " + e.getMessage()));
+            redirect.addFlashAttribute("notice", new OrderNotice(true, "", orderId, " not changed. " + e.getMessage()));
         }
         return "redirect:" + safe(back);
     }

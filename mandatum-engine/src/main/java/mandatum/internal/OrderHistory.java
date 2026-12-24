@@ -7,7 +7,6 @@ import java.util.Optional;
 import mandatum.Order;
 import mandatum.OrderDetails;
 import mandatum.OrderDetails.Status;
-import mandatum.PriceQty;
 import mandatum.TraderEvent;
 
 import lombok.AccessLevel;
@@ -24,6 +23,7 @@ final class OrderHistory {
     private Status status = Status.OPEN;
     private long filled;
     private long remaining;
+    private Long price;
 
     // Only the events that give an order its id start a history
     static Optional<OrderHistory> startedBy(String participant, TraderEvent event) {
@@ -46,7 +46,16 @@ final class OrderHistory {
     synchronized void add(OrderDetails.Change change) {
         changes.add(change);
         switch (change.event()) {
-            case TraderEvent.Submitted e -> remaining = e.order().qty();
+            case TraderEvent.Submitted e -> {
+                remaining = e.order().qty();
+                price = e.order().price();
+                if (e.order().trigger() != null) status = Status.WAITING;
+            }
+            case TraderEvent.Triggered e -> status = Status.OPEN;
+            case TraderEvent.Replaced e -> {
+                remaining = e.remaining();
+                price = e.price();
+            }
             case TraderEvent.Filled e -> {
                 filled += e.fill().qty();
                 remaining = e.remaining();
@@ -57,21 +66,26 @@ final class OrderHistory {
                 remaining = 0;
                 status = Status.CANCELED;
             }
-            case TraderEvent.Rejected e -> status = Status.REJECTED;
+            case TraderEvent.Rejected e -> {
+                price = e.order().price();
+                status = Status.REJECTED;
+            }
             default -> {}
         }
     }
 
     synchronized boolean isOpen() {
-        return status == Status.OPEN;
+        return status == Status.OPEN || status == Status.WAITING;
     }
 
     synchronized Optional<TraderEvent.Open> open() {
-        if (status != Status.OPEN) return Optional.empty();
-        return Optional.of(new TraderEvent.Open(symbol, orderId, order.side(), new PriceQty(order.price(), remaining), order.expiresAt()));
+        if (!isOpen()) return Optional.empty();
+        var terms = new Order(order.side(), remaining, price, order.canTake(), order.canMake(), status == Status.OPEN ? 0 : order.minFill(), order.expiresAt(),
+            status == Status.OPEN ? null : order.trigger());
+        return Optional.of(new TraderEvent.Open(symbol, orderId, terms));
     }
 
     synchronized OrderDetails details() {
-        return new OrderDetails(orderId, symbol, order, status, filled, remaining, List.copyOf(changes));
+        return new OrderDetails(orderId, symbol, order, status, filled, remaining, price, List.copyOf(changes));
     }
 }

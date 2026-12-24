@@ -2,19 +2,21 @@ package mandatum.internal;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 import mandatum.Candle;
 import mandatum.ExchangeHistory;
 import mandatum.OrderDetails;
 import mandatum.Position;
 import mandatum.TradeDetails;
+import mandatum.TradeReport;
 import mandatum.TraderEvent;
 
 class MemoryHistory implements ExchangeHistory {
@@ -27,20 +29,28 @@ class MemoryHistory implements ExchangeHistory {
     private final Map<String, List<OrderDetails.Change>> eventsByParticipant = new ConcurrentHashMap<>();
     // By participant and symbol
     private final Map<String, Map<String, Long>> positions = new ConcurrentHashMap<>();
-    private final AtomicLong nextId = new AtomicLong();
+    private volatile long lastSeq = -1;
 
+    long lastSeq() {
+        return lastSeq;
+    }
+
+    // By one thread at a time
     void add(Instant time, BookEvent event) {
+        if (!HistoryTables.includes(event)) return;
+        long seq = lastSeq + 1;
         if (event instanceof BookEvent.Matched m) {
             trades.put(m.tradeId(), new TradeHistory(time, m));
             append(tradesBySymbol, m.symbol(), m.tradeId());
             addPosition(m.buyer().participant(), m.symbol(), m.fill().qty());
             addPosition(m.seller().participant(), m.symbol(), -m.fill().qty());
         }
-        TraderEventMapper.map(event, (participant, e) -> add(time, participant, e));
+        TraderEventMapper.map(event, (participant, e) -> add(seq, time, participant, e));
+        lastSeq = seq;
     }
 
-    private void add(Instant time, String participant, TraderEvent event) {
-        var change = new OrderDetails.Change(nextId.getAndIncrement(), time, event);
+    private void add(long seq, Instant time, String participant, TraderEvent event) {
+        var change = new OrderDetails.Change(seq, time, event);
         OrderHistory.startedBy(participant, event).ifPresent(h -> orders.put(event.orderId(), h));
         var history = orders.get(event.orderId());
         if (history != null && history.includes(participant, event)) {
@@ -122,5 +132,22 @@ class MemoryHistory implements ExchangeHistory {
             .filter(c -> c.id() < before)
             .limit(limit)
             .toList();
+    }
+
+    @Override
+    public List<OrderDetails.Change> eventsAfter(String participant, long after, int limit) {
+        if (after > lastSeq) throw new IllegalArgumentException("There is no event " + after);
+        return last(eventsByParticipant, participant, Integer.MAX_VALUE).reversed().stream()
+            .filter(c -> c.id() > after)
+            .limit(limit)
+            .toList();
+    }
+
+    @Override
+    public void trades(LocalDate day, Consumer<TradeReport> consumer) {
+        trades.values().stream()
+            .filter(t -> HistoryWriter.day(t.time()).equals(day))
+            .sorted(Comparator.comparingLong(t -> t.match().tradeId()))
+            .forEach(t -> consumer.accept(t.match().report(t.time())));
     }
 }

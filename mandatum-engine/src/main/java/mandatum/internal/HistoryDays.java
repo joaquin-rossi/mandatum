@@ -95,6 +95,20 @@ class HistoryDays {
         return List.copyOf(days.tailMap(day).keySet());
     }
 
+    synchronized boolean contains(LocalDate day) {
+        return days.containsKey(day);
+    }
+
+    // Those that may have events after that one: all but the ones that ended before the next started
+    synchronized List<LocalDate> after(long seq) {
+        return days.entrySet().stream()
+            .filter(d -> {
+                var next = days.higherEntry(d.getKey());
+                return next == null || next.getValue().seq - 1 > seq;
+            })
+            .map(d -> d.getKey()).toList();
+    }
+
     // Newest first
     synchronized List<LocalDate> before(long seq) {
         return days.descendingMap().entrySet().stream().filter(d -> d.getValue().seq < seq).map(d -> d.getKey()).toList();

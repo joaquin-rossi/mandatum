@@ -5,11 +5,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.BiConsumer;
 
-import mandatum.TraderEvent;
+import mandatum.TraderUpdate;
 
-class EventTraderView implements BiConsumer<Instant, BookEvent> {
+class EventTraderView implements EventDispatcher.BookListener {
     private final Map<String, List<TraderConnectionImpl>> connections = new ConcurrentHashMap<>();
 
     void add(TraderConnectionImpl connection) {
@@ -28,11 +27,10 @@ class EventTraderView implements BiConsumer<Instant, BookEvent> {
     }
 
     @Override
-    public void accept(Instant time, BookEvent event) {
-        TraderEventMapper.map(event, this::deliver);
-    }
-
-    private void deliver(String participant, TraderEvent event) {
-        for (var connection : connections.getOrDefault(participant, List.of())) connection.deliver(event);
+    public void accept(long seq, Instant time, BookEvent event) {
+        TraderEventMapper.map(event, (participant, e) -> {
+            var update = new TraderUpdate(seq, time, e);
+            for (var connection : connections.getOrDefault(participant, List.of())) connection.deliver(update);
+        });
     }
 }

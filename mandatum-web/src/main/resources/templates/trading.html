@@ -52,7 +52,7 @@
             </div>
             <table class="data orders">
                 <colgroup>
-                    <col style="width: 84px"><col><col style="width: 48px"><col style="width: 88px"><col style="width: 104px"><col style="width: 80px">
+                    <col style="width: 78px"><col><col style="width: 44px"><col style="width: 78px"><col style="width: 94px"><col style="width: 80px">
                 </colgroup>
                 <thead>
                 <tr>
@@ -67,10 +67,10 @@
                 <tbody>
                 <tr th:each="o : ${openOrders}" th:data-key="${o.orderId}">
                     <td data-label="Order"><a th:href="@{/trading/orders/{id}(id=${o.orderId})}" th:text="'#' + ${o.orderId}"></a></td>
-                    <td data-label="Symbol"><a th:href="@{/market/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a></td>
+                    <td data-label="Symbol"><a th:href="@{/market/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a> <span th:if="${o.waiting}" class="paused">Waiting</span></td>
                     <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
                     <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}" th:title="${@fmt.number(o.remaining)}"></td>
-                    <td class="num" data-label="Price" th:text="${@fmt.price(o.symbol, o.price)}" th:title="${@fmt.price(o.symbol, o.price)}"></td>
+                    <td class="num" data-label="Price" th:with="price=${o.price} ? ${@fmt.price(o.symbol, o.price)} : 'Any'" th:text="${price}" th:title="${price}"></td>
                     <td class="actions">
                         <form th:action="@{/trading/orders/{id}/cancel(id=${o.orderId})}" method="post">
                             <input type="hidden" name="back" th:value="${ordersUrl}">

@@ -3,14 +3,19 @@ package mandatum.internal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+// Tells everything to everyone, in order. Called by one thread at a time
 class EventDispatcher {
-    private final List<BiConsumer<Instant, BookEvent>> bookListeners = new ArrayList<>();
+    interface BookListener {
+        // seq: that of the event in the history
+        void accept(long seq, Instant time, BookEvent event);
+    }
+
+    private final List<BookListener> bookListeners = new ArrayList<>();
     private final List<Consumer<ExchangeUpdate>> exchangeListeners = new ArrayList<>();
 
-    void addBookListener(BiConsumer<Instant, BookEvent> listener) {
+    void addBookListener(BookListener listener) {
         bookListeners.add(listener);
     }
 
@@ -18,9 +23,12 @@ class EventDispatcher {
         exchangeListeners.add(listener);
     }
 
-    void publish(Instant time, List<BookEvent> events) {
+    // lastSeq: that of the last event before them
+    void publish(long lastSeq, Instant time, List<BookEvent> events) {
+        long seq = lastSeq;
         for (var event : events) {
-            for (var l : bookListeners) l.accept(time, event);
+            if (HistoryTables.includes(event)) seq++;
+            for (var l : bookListeners) l.accept(seq, time, event);
         }
     }
 

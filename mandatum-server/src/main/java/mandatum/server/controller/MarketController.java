@@ -16,6 +16,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
 import mandatum.SymbolEvent;
@@ -25,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequiredArgsConstructor
+@Tag(name = "Events")
 public class MarketController {
     @SuppressWarnings("unchecked")
     private static final Map<String, Class<? extends SymbolEvent>> SYMBOL_EVENT_TYPES =
@@ -35,12 +39,13 @@ public class MarketController {
     private final Exchange exchange;
     private final Sse.Streams streams;
 
+    @Operation(summary = "The symbols, and the changes in them")
     @GetMapping(path = "/exchange/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter exchangeEvents(Authentication authentication) {
         return streams.<ExchangeEvent>open(authentication, exchange::subscribe);
     }
 
-    // types: optional list of SymbolEvent names (e.g. Trade,TopOfBook); all when omitted
+    @Operation(summary = "The events of a symbol", description = "Starts with the book as it is. types: Trade, TopOfBook, LevelUpdated, OrderAdded, OrderExecuted, OrderModified, OrderDeleted; all when missing")
     @GetMapping(path = "/symbols/{symbol}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter symbolEvents(@PathVariable String symbol, @RequestParam(required = false) List<String> types,
                                    Authentication authentication) {

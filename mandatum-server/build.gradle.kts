@@ -15,6 +15,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation(libs.springdoc.webmvc.ui)
 
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)

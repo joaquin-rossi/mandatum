@@ -4,7 +4,7 @@
     const form = dialog.querySelector('form');
     const estimate = document.querySelector('#estimate');
     const empty = estimate.innerHTML;
-    const { qty, price, canTake, canMake, minFill, expiresAt } = form.elements;
+    const { qty, price, canTake, canMake, minFill, expiresAt, trigger, triggerPrice } = form.elements;
     const expires = document.querySelector('#expires');
     let request;
 
@@ -39,7 +39,8 @@
         price.required = canMake.checked;
         minFill.disabled = !canTake.checked;
         minFill.max = qty.value;
-        expires.disabled = expiresAt.disabled = !canMake.checked;
+        triggerPrice.disabled = !trigger.value;
+        expires.disabled = expiresAt.disabled = !canMake.checked && !trigger.value;
         expiresAt.value = expires.value ? new Date(expires.value).toISOString() : '';
         canMake.setCustomValidity(canTake.checked || canMake.checked ? '' : 'It has to be able to trade now or to stay on the book');
     }

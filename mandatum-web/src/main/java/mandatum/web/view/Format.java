@@ -108,6 +108,7 @@ public class Format {
 
     // CancelRejected -> Cancel rejected
     public static String event(String type) {
+        type = type.replace("Replaced", "Changed").replace("Replace", "Change");
         return type.charAt(0) + type.substring(1).replaceAll("([A-Z])", " $1").toLowerCase(Locale.ROOT);
     }
 }

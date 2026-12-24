@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -103,8 +106,8 @@ abstract class ExchangeHistoryTest {
 
     @Test
     void anOrderKeepsHowItWasSent() {
-        var order = new Order(BUY, 5, 99L, true, true, 2, Instant.parse("2999-01-01T10:00:00.123456Z"));
-        var atAnyPrice = new Order(BUY, 9, null, true, false, 0, null);
+        var order = new Order(BUY, 5, 99L, true, true, 2, Instant.parse("2999-01-01T10:00:00.123456Z"), null);
+        var atAnyPrice = new Order(BUY, 9, null, true, false, 0, null, null);
         long rejected = bob.submit("SPY", order).orderId();
         alice.submit("SPY", order(SELL, 99, 3));
         long open = bob.submit("SPY", order).orderId();
@@ -113,7 +116,7 @@ abstract class ExchangeHistoryTest {
 
         assertEquals(List.of(new TraderEvent.Rejected("SPY", rejected, order, RejectReason.MIN_FILL)), events(history.order("bob", rejected).orElseThrow().changes()));
         assertEquals(order, history.order("bob", open).orElseThrow().order());
-        assertEquals(List.of(new TraderEvent.Open("SPY", open, BUY, new PriceQty(99, 2), order.expiresAt())), history.openOrders("bob"));
+        assertEquals(List.of(new TraderEvent.Open("SPY", open, new Order(BUY, 2, 99L, true, true, 0, order.expiresAt(), null))), history.openOrders("bob"));
         assertEquals(List.of(
             new TraderEvent.Submitted("SPY", left, atAnyPrice),
             new TraderEvent.Filled("SPY", left, 1, new PriceQty(105, 4), 5),
@@ -130,8 +133,8 @@ abstract class ExchangeHistoryTest {
         bob.submit("SPY", order(BUY, 100, 3));
 
         assertEquals(List.of(
-            new TraderEvent.Open("SPY", first, SELL, new PriceQty(100, 7), null),
-            new TraderEvent.Open("QQQ", second, BUY, new PriceQty(50, 1), null)), history.openOrders("alice"));
+            new TraderEvent.Open("SPY", first, order(SELL, 100, 7)),
+            new TraderEvent.Open("QQQ", second, order(BUY, 50, 1))), history.openOrders("alice"));
         assertEquals(List.of(), history.openOrders("bob"));
     }
 
@@ -245,5 +248,63 @@ abstract class ExchangeHistoryTest {
         alice.submit("SPY", order(SELL, 100, 1));
 
         assertTrue(found.poll(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void anOrderWithATriggerWaitsForIt() {
+        var stop = new Order(SELL, 5, null, true, false, 0, null, new Trigger(null, 98L));
+        long id = alice.submit("SPY", stop).orderId();
+        assertEquals(Status.WAITING, history.order("alice", id).orElseThrow().status());
+        assertEquals(List.of(new TraderEvent.Open("SPY", id, stop)), history.openOrders("alice"));
+
+        bob.submit("SPY", order(BUY, 97, 3));
+        bob.submit("SPY", order(BUY, 98, 1));
+        alice.submit("SPY", order(SELL, 98, 1));
+
+        var details = history.order("alice", id).orElseThrow();
+        assertEquals(List.of(
+            new TraderEvent.Submitted("SPY", id, stop),
+            new TraderEvent.Triggered("SPY", id),
+            new TraderEvent.Filled("SPY", id, 1, new PriceQty(97, 3), 2),
+            new TraderEvent.Canceled("SPY", id, 2, CancelReason.CANNOT_MAKE)), events(details.changes()));
+        assertEquals(Status.CANCELED, details.status());
+        assertEquals(List.of(), history.openOrders("alice"));
+    }
+
+    @Test
+    void aReplacedOrderKeepsItsIdAndHistory() {
+        long id = alice.submit("SPY", order(SELL, 100, 10)).orderId();
+        bob.submit("SPY", order(BUY, 100, 3));
+        bob.submit("SPY", order(BUY, 99, 2));
+
+        assertEquals(new SubmitResult(id, null, 2, List.of()), alice.replace("SPY", id, 9L, 99L));
+        alice.replace("SPY", id, 0L, null);
+
+        var details = history.order("alice", id).orElseThrow();
+        assertEquals(order(SELL, 100, 10), details.order());
+        assertEquals(List.of(5L, 7L, 99L), List.of(details.filled(), details.remaining(), details.price()));
+        assertEquals(List.of(
+            new TraderEvent.Replaced("SPY", id, 9, 99L),
+            new TraderEvent.Filled("SPY", id, 1, new PriceQty(99, 2), 7),
+            new TraderEvent.ReplaceRejected("SPY", id, 0L, null, RejectReason.INVALID_QTY)), events(details.changes()).subList(2, 5));
+        assertEquals(List.of(new TraderEvent.Open("SPY", id, order(SELL, 99, 7))), history.openOrders("alice"));
+    }
+
+    @Test
+    void theTradesOfADayHaveBothParticipants() {
+        long sell = alice.submit("SPY", order(SELL, 100, 10)).orderId();
+        long buy = bob.submit("SPY", order(BUY, 100, 3)).orderId();
+        bob.submit("QQQ", order(BUY, 50, 1));
+        alice.submit("QQQ", order(SELL, 50, 1));
+
+        var trades = new ArrayList<TradeReport>();
+        var today = LocalDate.ofInstant(history.trade("alice", 0).orElseThrow().time(), ZoneOffset.UTC);
+        history.trades(today, trades::add);
+        history.trades(today.minusDays(1), trades::add);
+
+        assertEquals(List.of("SPY", "QQQ"), trades.stream().map(TradeReport::symbol).toList());
+        assertEquals(new TradeReport(0, history.trade("alice", 0).orElseThrow().time(), "SPY", new PriceQty(100, 3), BUY, "bob", buy, "alice", sell), trades.getFirst());
+        assertEquals("bob", trades.getLast().buyer());
+        assertEquals(SELL, trades.getLast().takerSide());
     }
 }

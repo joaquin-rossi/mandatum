@@ -107,8 +107,10 @@ public class MandatumClient {
         return mapper.readTree(response.body()).get("orderIds").size();
     }
 
-    public void reduce(String token, long orderId, long qty) {
-        send(json(token, "/orders/" + orderId, "PATCH", mapper.createObjectNode().put("qty", qty)));
+    // qty: what it is left with. Null for what does not change
+    public SubmitResponse change(String token, long orderId, Long qty, Long price) {
+        var body = mapper.createObjectNode().put("qty", qty).put("price", price);
+        return mapper.readValue(send(json(token, "/orders/" + orderId, "PATCH", body)).body(), SubmitResponse.class);
     }
 
     private HttpRequest.Builder json(String token, String path, String method, JsonNode body) {
@@ -122,8 +124,8 @@ public class MandatumClient {
         var orders = new ArrayList<OpenOrder>();
         for (var o : mapper.readTree(get(token, "/orders").orElseThrow())) {
             var order = o.get("order");
-            orders.add(new OpenOrder(o.get("symbol").asString(), o.get("orderId").asLong(), o.get("side").asString(),
-                order.get("price").asLong(), order.get("qty").asLong()));
+            orders.add(new OpenOrder(o.get("symbol").asString(), o.get("orderId").asLong(), order.get("side").asString(),
+                order.get("price").isNull() ? null : order.get("price").asLong(), order.get("qty").asLong(), !order.get("trigger").isNull()));
         }
         return orders;
     }

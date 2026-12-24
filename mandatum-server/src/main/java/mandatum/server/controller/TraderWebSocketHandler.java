@@ -9,6 +9,7 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
@@ -16,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import tools.jackson.databind.json.JsonMapper;
 
 import mandatum.Exchange;
+import mandatum.HistoryGoneException;
 import mandatum.Side;
 import mandatum.TraderConnection;
 import mandatum.server.EventJson;
@@ -36,22 +38,26 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         @JsonSubTypes.Type(value = Cancel.class, name = "Cancel"),
         @JsonSubTypes.Type(value = CancelAll.class, name = "CancelAll"),
         @JsonSubTypes.Type(value = Reduce.class, name = "Reduce"),
+        @JsonSubTypes.Type(value = Replace.class, name = "Replace"),
     })
     sealed interface Command {
         String requestId();
     }
 
-    record Submit(String requestId, String symbol, Side side, Long qty, Long price, Boolean canTake, Boolean canMake, Long minFill, Instant expiresAt)
-        implements Command {}
+    record Submit(String requestId, String symbol, Side side, Long qty, Long price, Boolean canTake, Boolean canMake, Long minFill, Instant expiresAt,
+                  OrderRequest.TriggerRequest trigger) implements Command {}
     record Cancel(String requestId, String symbol, long orderId) implements Command {}
     // symbol: null for all of them
     record CancelAll(String requestId, String symbol) implements Command {}
     record Reduce(String requestId, String symbol, long orderId, long qty) implements Command {}
+    // qty, price: null for what does not change
+    record Replace(String requestId, String symbol, long orderId, Long qty, Long price) implements Command {}
 
     record SubmitResult(String requestId, long orderId) {}
     record CancelResult(String requestId, boolean ok) {}
     record CancelAllResult(String requestId, List<Long> orderIds) {}
     record ReduceResult(String requestId, boolean ok) {}
+    record ReplaceResult(String requestId, boolean ok) {}
     record CommandError(String requestId, String message) {}
 
     private static final String CONNECTION = "connection";
@@ -70,11 +76,27 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         var out = new Outbox<Object>(message -> send(session, message), () -> close(session, "Client gone or too slow"));
         session.getAttributes().put(CONNECTION, connection);
         session.getAttributes().put(OUT, out);
-        connection.subscribe(out::add);
+        try {
+            // No command is read until what was missing is sent
+            connection.follow(after(session), out.waitingHere()::accept);
+        } catch (IllegalArgumentException | HistoryGoneException e) {
+            close(session, e.getMessage());
+            return;
+        }
 
         // A session opened with a token ends with it
         if (session.getPrincipal() instanceof TokenAuthentication t) {
             tokens.onEnd(t.token().id(), () -> close(session, "Token expired or revoked"));
+        }
+    }
+
+    // The id of the last event the client got, null if there is none
+    private static Long after(WebSocketSession session) {
+        var after = UriComponentsBuilder.fromUri(session.getUri()).build().getQueryParams().getFirst("after");
+        try {
+            return after == null ? null : Long.valueOf(after);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("after must be the id of an event");
         }
     }
 
@@ -96,12 +118,13 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         try {
             switch (command) {
                 case Submit s -> {
-                    var order = new OrderRequest(s.symbol(), s.side(), s.qty(), s.price(), s.canTake(), s.canMake(), s.minFill(), s.expiresAt()).order();
+                    var order = new OrderRequest(s.symbol(), s.side(), s.qty(), s.price(), s.canTake(), s.canMake(), s.minFill(), s.expiresAt(), s.trigger()).order();
                     out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order).orderId()));
                 }
                 case Cancel c -> out.add(new CancelResult(c.requestId(), connection.cancel(c.symbol(), c.orderId())));
                 case CancelAll c -> out.add(new CancelAllResult(c.requestId(), c.symbol() == null ? connection.cancelAll() : connection.cancelAll(c.symbol())));
                 case Reduce r -> out.add(new ReduceResult(r.requestId(), connection.reduce(r.symbol(), r.orderId(), r.qty())));
+                case Replace r -> out.add(new ReplaceResult(r.requestId(), connection.replace(r.symbol(), r.orderId(), r.qty(), r.price()).rejection() == null));
             }
         } catch (IllegalArgumentException | IllegalStateException e) {
             out.add(new CommandError(command.requestId(), e.getMessage()));

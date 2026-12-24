@@ -24,8 +24,12 @@ public final class Sse<E> implements Consumer<E> {
     public static class Streams {
         private final Tokens tokens;
 
-        public <E> SseEmitter open(Authentication authentication, Function<Consumer<E>, EventSubscription> subscribe) {
-            var sse = new Sse<E>();
+        public <E> SseEmitter open(Authentication authentication, Function<Sse<E>, EventSubscription> subscribe) {
+            return open(authentication, event -> SseEmitter.event().name(event.getClass().getSimpleName()).data(event), subscribe);
+        }
+
+        public <E> SseEmitter open(Authentication authentication, Function<E, SseEmitter.SseEventBuilder> format, Function<Sse<E>, EventSubscription> subscribe) {
+            var sse = new Sse<E>(format);
             sse.open();
             sse.closeWith(subscribe.apply(sse)::disconnect);
             if (authentication instanceof TokenAuthentication t) {
@@ -36,12 +40,14 @@ public final class Sse<E> implements Consumer<E> {
         }
     }
 
+    private final Function<E, SseEmitter.SseEventBuilder> format;
     private final SseEmitter emitter = new SseEmitter(0L);
     private final Outbox<E> outbox = new Outbox<>(this::send, this::end);
     // What to undo when it closes; null once closed
     private List<Runnable> onClose = new ArrayList<>();
 
-    private Sse() {
+    private Sse(Function<E, SseEmitter.SseEventBuilder> format) {
+        this.format = format;
         emitter.onCompletion(this::close);
         emitter.onTimeout(this::close);
         emitter.onError(e -> close());
@@ -62,7 +68,11 @@ public final class Sse<E> implements Consumer<E> {
     }
 
     private void send(E event) throws IOException {
-        emitter.send(SseEmitter.event().name(event.getClass().getSimpleName()).data(event));
+        emitter.send(format.apply(event));
+    }
+
+    public Consumer<E> waitingHere() {
+        return outbox.waitingHere();
     }
 
     // Runs the action right away if the client went away meanwhile
@@ -88,7 +98,7 @@ public final class Sse<E> implements Consumer<E> {
     }
 
     // Ends the response too, so the client notices and can connect again
-    private void end() {
+    public void end() {
         close();
         emitter.complete();
     }

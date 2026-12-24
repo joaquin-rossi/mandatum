@@ -191,16 +191,28 @@
             </div>
             <!-- With the hidden inputs Spring tells an unchecked box from a missing one -->
             <div class="pair">
-                <label class="check"><input type="checkbox" name="canTake" value="true" th:checked="${order.canTake}">Can trade now<input type="hidden" name="_canTake"></label>
+                <label class="check"><input type="checkbox" name="canTake" value="true" th:checked="${order.canTake}">Can trade on entry<input type="hidden" name="_canTake"></label>
                 <label class="check"><input type="checkbox" name="canMake" value="true" th:checked="${order.canMake}">Can stay on the book<input type="hidden" name="_canMake"></label>
             </div>
             <div class="pair conditions">
-                <label>Minimum now
+                <label>Minimum on entry
                     <input type="number" name="minFill" th:value="${order.minFill}" min="0" step="1" placeholder="0">
                 </label>
                 <label>Expires
                     <input type="datetime-local" id="expires">
                     <input type="hidden" name="expiresAt" th:value="${order.expiresAt}">
+                </label>
+            </div>
+            <div class="pair">
+                <label>Wait for a trade
+                    <select name="trigger">
+                        <option value="">No</option>
+                        <option value="above" th:selected="${order.trigger == 'above'}">At or above</option>
+                        <option value="below" th:selected="${order.trigger == 'below'}">At or below</option>
+                    </select>
+                </label>
+                <label>Trigger price
+                    <input type="number" name="triggerPrice" th:with="step=${@fmt.input(1, decimals)}" th:value="${order.triggerPrice}" th:min="${step}" th:step="${step}" required>
                 </label>
             </div>
             <!-- What the order would do with the book as it is; order.js keeps it up to date -->

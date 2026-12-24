@@ -1,16 +1,17 @@
 package mandatum.internal;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import mandatum.Order;
 import mandatum.SubmitResult;
 import mandatum.TraderConnection;
 import mandatum.TraderEvent;
+import mandatum.TraderUpdate;
 import mandatum.EventSubscription;
 
 import lombok.Getter;
@@ -18,55 +19,74 @@ import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
 class TraderConnectionImpl implements TraderConnection {
-    // pendingSymbols: books whose snapshot was not sent yet; their live events are skipped until then
-    private static final class TraderListener extends Listener<TraderEvent> {
-        private final Set<String> pendingSymbols;
-
-        TraderListener(Consumer<TraderEvent> consumer, Set<String> pendingSymbols, List<TraderListener> registry) {
-            super(consumer, registry);
-            this.pendingSymbols = pendingSymbols;
-        }
-    }
+    private static final int PAGE = 500;
 
     private final ExchangeImpl exchange;
     @Getter
     private final String participant;
-    private final List<TraderListener> listeners = new CopyOnWriteArrayList<>();
+    private final List<Listener<TraderUpdate>> listeners = new CopyOnWriteArrayList<>();
     private volatile boolean closed;
 
     @Override
-    public EventSubscription subscribe(Consumer<TraderEvent> consumer) {
+    public EventSubscription follow(Long after, Consumer<TraderUpdate> consumer) {
         checkOpen();
-        List<Book> books;
-        Set<String> pending = ConcurrentHashMap.newKeySet();
-        var listener = new TraderListener(consumer, pending, listeners);
-
-        // Holding the exchange lock, so a book created meanwhile is either in the snapshot or fully live
-        synchronized (exchange) {
-            books = exchange.books();
-            for (var book : books) {
-                pending.add(book.symbol());
+        var listener = new Listener<TraderUpdate>(consumer, listeners);
+        if (after == null) {
+            CompletableFuture<Void> started;
+            // Holding every book, for the open orders to be those of a single moment
+            synchronized (exchange) {
+                started = start(listener, exchange.books(), new ArrayList<>());
             }
-            listeners.add(listener);
+            exchange.await(started);
+            return listener;
         }
 
-        for (var book : books) {
-            exchange.await(startListening(listener, book));
-        }
+        // Most of them from here, and in the order of the events only those that happened meanwhile
+        long last = sendMissing(listener, after, Long.MAX_VALUE);
+        var failure = new AtomicReference<RuntimeException>();
+        exchange.await(exchange.inOrder(seq -> {
+            try {
+                sendMissing(listener, last, seq);
+                goLive(listener, seq);
+            } catch (RuntimeException e) {
+                failure.set(e);
+            }
+        }));
+        if (failure.get() != null) throw failure.get();
         return listener;
     }
 
-    // Sends the open orders in their place among the book's events, then lets those through
-    private CompletableFuture<Void> startListening(TraderListener listener, Book book) {
-        synchronized (book) {
-            var open = book.restingOrders().stream().filter(r -> r.participant().equals(participant)).toList();
-            return exchange.inOrder(() -> {
-                for (var r : open) {
-                    listener.send(new TraderEvent.Open(r.symbol(), r.orderId(), r.side(), r.order(), r.expiresAt()));
-                }
-                listener.pendingSymbols.remove(book.symbol());
+    private CompletableFuture<Void> start(Listener<TraderUpdate> listener, List<Book> books, List<BookEvent.Opened> open) {
+        if (books.isEmpty()) {
+            return exchange.inOrder(seq -> {
+                for (var o : open) listener.send(new TraderUpdate(null, null, new TraderEvent.Open(o.symbol(), o.orderId(), o.order())));
+                goLive(listener, seq);
             });
         }
+        synchronized (books.getFirst()) {
+            open.addAll(books.getFirst().openOrders(participant));
+            return start(listener, books.subList(1, books.size()), open);
+        }
+    }
+
+    private void goLive(Listener<TraderUpdate> listener, long seq) {
+        listener.send(new TraderUpdate(seq, null, null));
+        listeners.add(listener);
+    }
+
+    // Returns the id of the last one
+    private long sendMissing(Listener<TraderUpdate> listener, long after, long until) {
+        long last = after;
+        while (!closed) {
+            var page = exchange.history().eventsAfter(participant, last, PAGE);
+            for (var change : page) {
+                if (change.id() > until) return last;
+                listener.send(new TraderUpdate(change.id(), change.time(), change.event()));
+                last = change.id();
+            }
+            if (page.size() < PAGE) break;
+        }
+        return last;
     }
 
     @Override
@@ -100,6 +120,12 @@ class TraderConnectionImpl implements TraderConnection {
     }
 
     @Override
+    public SubmitResult replace(String symbol, long orderId, Long newQty, Long newPrice) {
+        checkOpen();
+        return exchange.replace(participant, symbol, orderId, newQty, newPrice);
+    }
+
+    @Override
     public void disconnect() {
         if (closed) return;
         closed = true;
@@ -113,11 +139,7 @@ class TraderConnectionImpl implements TraderConnection {
         if (closed) throw new IllegalStateException("Connection closed: " + participant);
     }
 
-    void deliver(TraderEvent event) {
-        for (var listener : listeners) {
-            if (!listener.pendingSymbols.contains(event.symbol())) {
-                listener.send(event);
-            }
-        }
+    void deliver(TraderUpdate update) {
+        for (var listener : listeners) listener.send(update);
     }
 }

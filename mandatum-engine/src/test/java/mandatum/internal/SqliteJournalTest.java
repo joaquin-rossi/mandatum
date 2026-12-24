@@ -23,7 +23,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,7 @@ import mandatum.CancelReason;
 import mandatum.Candle;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
+import mandatum.HistoryGoneException;
 import mandatum.Order;
 import mandatum.OrderDetails;
 import mandatum.OrderDetails.Status;
@@ -44,6 +47,8 @@ import mandatum.RejectReason;
 import mandatum.Side;
 import mandatum.TraderConnection;
 import mandatum.TraderEvent;
+import mandatum.TraderUpdate;
+import mandatum.Trigger;
 
 class SqliteJournalTest {
     private static final List<String> SYMBOLS = List.of("SPY", "QQQ", "IWM");
@@ -109,8 +114,8 @@ class SqliteJournalTest {
         return contents;
     }
 
-    private static Map<String, List<BookEvent.Rested>> books(Exchange exchange) {
-        var books = new HashMap<String, List<BookEvent.Rested>>();
+    private static Map<String, List<BookEvent.Opened>> books(Exchange exchange) {
+        var books = new HashMap<String, List<BookEvent.Opened>>();
         for (var book : ((ExchangeImpl) exchange).books()) books.put(book.symbol(), book.restingOrders());
         return books;
     }
@@ -124,10 +129,17 @@ class SqliteJournalTest {
             var trader = connections.get(random.nextInt(connections.size()));
             var symbol = SYMBOLS.get(random.nextInt(SYMBOLS.size()));
             long id = Math.max(0, lastId - random.nextInt(20));
-            switch (random.nextInt(10)) {
+            long price = 95 + random.nextInt(10);
+            switch (random.nextInt(14)) {
                 case 0, 1 -> trader.cancel(symbol, id);
                 case 2, 3 -> trader.reduce(symbol, id, random.nextInt(10));
-                default -> lastId = trader.submit(symbol, order(random.nextBoolean() ? BUY : SELL, 95 + random.nextInt(10), 1 + random.nextInt(20))).orderId();
+                case 4, 5 -> trader.replace(symbol, id, random.nextBoolean() ? null : 1L + random.nextInt(20), random.nextBoolean() ? null : price);
+                case 6, 7, 8 -> {
+                    boolean canMake = random.nextBoolean(), above = random.nextBoolean();
+                    lastId = trader.submit(symbol, new Order(random.nextBoolean() ? BUY : SELL, 10, canMake || random.nextBoolean() ? price : null, true, canMake,
+                        random.nextInt(4), null, new Trigger(above ? 100L + random.nextInt(4) : null, above ? null : 100L - random.nextInt(4)))).orderId();
+                }
+                default -> lastId = trader.submit(symbol, order(random.nextBoolean() ? BUY : SELL, price, 1 + random.nextInt(20))).orderId();
             }
         }
         connections.forEach(TraderConnection::close);
@@ -135,7 +147,7 @@ class SqliteJournalTest {
 
     @Test
     void everythingIsTheSameAfterReopening() {
-        Map<String, List<BookEvent.Rested>> books;
+        Map<String, List<BookEvent.Opened>> books;
         var events = new HashMap<String, Object>();
         try (var exchange = Exchange.open(file)) {
             SYMBOLS.forEach(exchange.admin()::createSymbol);
@@ -245,7 +257,7 @@ class SqliteJournalTest {
 
     @Test
     void manyTradersAtOnce() throws Exception {
-        Map<String, List<BookEvent.Rested>> books;
+        Map<String, List<BookEvent.Opened>> books;
         try (var exchange = Exchange.open(file); var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             exchange.admin().createSymbol("SPY");
             var tasks = new ArrayList<Callable<Void>>();
@@ -270,6 +282,37 @@ class SqliteJournalTest {
             assertEquals(books, books(exchange));
         }
         for (var name : historyFiles()) assertEquals(0, query(dir.resolve("history").resolve(name), "SELECT count(*) FROM trade WHERE taker = maker"));
+    }
+
+    // Each kind of event is in its own table, and those of several threads are recorded together
+    @Test
+    void readingWhileThingsHappenLeavesNoGaps() throws Exception {
+        try (var exchange = Exchange.open(file); var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            exchange.admin().createSymbol("SPY");
+            var alice = exchange.connectTrader("alice");
+            var operations = CompletableFuture.allOf(IntStream.range(0, 16).mapToObj(t -> CompletableFuture.runAsync(() -> {
+                for (int i = 0; i < 200; i++) alice.cancel("SPY", alice.submit("SPY", order(SELL, 100, 1)).orderId());
+            }, threads)).toArray(CompletableFuture[]::new));
+            var read = new ArrayList<Long>();
+            var backwards = new ArrayList<List<Long>>();
+            while (!operations.isDone()) {
+                exchange.history().eventsAfter("alice", read.isEmpty() ? -1 : read.getLast(), 500).forEach(c -> read.add(c.id()));
+                backwards.add(exchange.history().events("alice", Long.MAX_VALUE, 20).stream().map(OrderDetails.Change::id).toList().reversed());
+            }
+            operations.get();
+
+            var all = new ArrayList<Long>();
+            for (long last = -1; all.isEmpty() || all.getLast() != last; ) {
+                if (!all.isEmpty()) last = all.getLast();
+                exchange.history().eventsAfter("alice", last, 500).forEach(c -> all.add(c.id()));
+            }
+            assertEquals(all.subList(0, read.size()), read);
+            for (var ids : backwards) {
+                if (ids.isEmpty()) continue;
+                int end = all.indexOf(ids.getLast()) + 1;
+                assertEquals(all.subList(end - ids.size(), end), ids);
+            }
+        }
     }
 
     @Test
@@ -317,9 +360,10 @@ class SqliteJournalTest {
         List<Object> contents;
         try (var exchange = open()) {
             SYMBOLS.forEach(exchange.admin()::createSymbol);
+            exchange.admin().createSymbol("DIA");
             operate(exchange, 200, 1);
             try (var dave = exchange.connectTrader("dave")) {
-                id = dave.submit("SPY", order(BUY, 1, 3)).orderId();
+                id = dave.submit("DIA", order(BUY, 1, 3)).orderId();
             }
             now = now.plusNanos(1_000);
             operate(exchange, 200, 2);
@@ -329,11 +373,11 @@ class SqliteJournalTest {
             now = now.minus(Duration.ofHours(1));
             operate(exchange, 200, 4);
             try (var dave = exchange.connectTrader("dave")) {
-                dave.cancel("SPY", id);
+                dave.cancel("DIA", id);
             }
 
             assertTrue(historyFiles().containsAll(List.of("2026-03-01.db", "2026-03-02.db", "2026-03-04.db")));
-            assertEquals(List.of(new TraderEvent.Canceled("SPY", id, 3, CancelReason.REQUESTED), new TraderEvent.Submitted("SPY", id, order(BUY, 1, 3))),
+            assertEquals(List.of(new TraderEvent.Canceled("DIA", id, 3, CancelReason.REQUESTED), new TraderEvent.Submitted("DIA", id, order(BUY, 1, 3))),
                 exchange.history().order("dave", id).orElseThrow().changes().reversed().stream().map(OrderDetails.Change::event).toList());
             assertEquals(2, exchange.history().events("dave", 10).size());
             contents = contents(exchange);
@@ -420,9 +464,9 @@ class SqliteJournalTest {
             operate(exchange, 200, 2);
             now = now.plus(Duration.ofDays(1));
             operate(exchange, 200, 3);
-            alice.submit("SPY", new Order(SELL, 2, 200L, true, true, 0, now.plusSeconds(60)));
-            alice.submit("SPY", new Order(SELL, 2, 200L, false, true, 0, now.plusSeconds(3_600)));
-            bob.submit("SPY", new Order(BUY, 1_000, 150L, true, false, 1, null));
+            alice.submit("SPY", new Order(SELL, 2, 200L, true, true, 0, now.plusSeconds(60), null));
+            alice.submit("SPY", new Order(SELL, 2, 200L, false, true, 0, now.plusSeconds(3_600), null));
+            bob.submit("SPY", new Order(BUY, 1_000, 150L, true, false, 1, null, null));
             contents = contents(exchange);
         }
         Files.move(older, file, StandardCopyOption.REPLACE_EXISTING);
@@ -432,11 +476,91 @@ class SqliteJournalTest {
     }
 
     @Test
+    void triggersFireAfterReopening() {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice"); var bob = exchange.connectTrader("bob")) {
+            exchange.admin().createSymbol("SPY");
+            alice.submit("SPY", order(SELL, 100, 1));
+            bob.submit("SPY", order(BUY, 100, 1));
+            alice.submit("SPY", new Order(SELL, 5, 97L, true, true, 0, null, new Trigger(null, 98L)));
+        }
+        try (var exchange = open(); var bob = exchange.connectTrader("bob")) {
+            assertEquals(List.of(), books(exchange).get("SPY"));
+            // The price of the last trade is known, too
+            bob.submit("SPY", new Order(BUY, 2, 98L, true, true, 0, null, new Trigger(100L, null)));
+            assertEquals(98, books(exchange).get("SPY").getFirst().order().price());
+            try (var carol = exchange.connectTrader("carol")) {
+                carol.submit("SPY", order(SELL, 98, 1));
+            }
+            assertEquals(List.of(new Position("SPY", 3)), exchange.history().positions("bob"));
+            assertEquals(4, exchange.history().openOrders("alice").getFirst().order().qty());
+        }
+    }
+
+    @Test
+    void eventsAreFollowedAcrossDays() throws IOException {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            exchange.admin().createSymbol("SPY");
+            for (int day = 0; day < 3; day++) {
+                for (int i = 0; i < 400; i++) alice.cancel("SPY", alice.submit("SPY", order(BUY, 1, 1)).orderId());
+                now = now.plus(Duration.ofDays(1));
+            }
+        }
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            var updates = new ArrayList<TraderUpdate>();
+            alice.follow(99L, updates::add);
+            assertEquals(2_400 - 100 + 1, updates.size());
+            for (int i = 0; i < updates.size() - 1; i++) assertEquals(100 + i, updates.get(i).id());
+
+            Files.delete(historyOf("2026-03-01"));
+            assertThrows(HistoryGoneException.class, () -> alice.follow(798L, updates::add));
+            assertThrows(HistoryGoneException.class, () -> exchange.history().trades(HistoryWriter.day(Instant.parse("2026-03-01T00:00:00Z")), t -> {}));
+            // Nothing after it was in that day
+            updates.clear();
+            alice.follow(799L, updates::add);
+            assertEquals(1_601, updates.size());
+        }
+    }
+
+    // Version 7 had no triggers, nor could orders be replaced
+    @Test
+    void upgradesFromTheFirstVersionWithTheHistoryApart() throws Exception {
+        List<Object> contents;
+        try (var exchange = open(); var alice = exchange.connectTrader("alice"); var bob = exchange.connectTrader("bob")) {
+            SYMBOLS.forEach(exchange.admin()::createSymbol);
+            for (int i = 1; i < 50; i++) {
+                alice.submit("SPY", order(i % 2 == 0 ? SELL : BUY, 90 + i % 13, i));
+                bob.submit("SPY", order(i % 3 == 0 ? SELL : BUY, 90 + i % 11, i));
+            }
+            contents = contents(exchange);
+        }
+        execute(file, "ALTER TABLE symbol DROP COLUMN last_price", "ALTER TABLE open_order DROP COLUMN can_take", "ALTER TABLE open_order DROP COLUMN can_make",
+            "ALTER TABLE open_order DROP COLUMN min_fill", "ALTER TABLE open_order DROP COLUMN trigger_above", "ALTER TABLE open_order DROP COLUMN trigger_below",
+            "PRAGMA user_version = 7");
+        execute(historyOf("2026-03-01"), "ALTER TABLE \"order\" DROP COLUMN trigger_above", "ALTER TABLE \"order\" DROP COLUMN trigger_below",
+            "ALTER TABLE order_change DROP COLUMN price");
+
+        try (var exchange = open()) {
+            assertEquals(contents, contents(exchange));
+        }
+        // The same day goes on
+        try (var exchange = open(); var carol = exchange.connectTrader("carol")) {
+            var waiting = new Order(BUY, 5, 1L, true, true, 0, null, new Trigger(1_000L, null));
+            long id = carol.submit("SPY", waiting).orderId();
+            carol.replace("SPY", id, null, 2L);
+            assertEquals(waiting, exchange.history().order("carol", id).orElseThrow().order());
+            assertEquals(2, exchange.history().order("carol", id).orElseThrow().price());
+            // Fires at once: the last price is known
+            carol.submit("SPY", new Order(BUY, 5, 1L, true, true, 0, null, new Trigger(1L, null)));
+            assertEquals(1, books(exchange).get("SPY").stream().filter(o -> o.participant().equals("carol")).count());
+        }
+    }
+
+    @Test
     void ordersExpireAfterReopening() {
         var expiresAt = now.plusSeconds(60);
         try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
             exchange.admin().createSymbol("SPY");
-            alice.submit("SPY", new Order(SELL, 5, 100L, true, true, 0, expiresAt));
+            alice.submit("SPY", new Order(SELL, 5, 100L, true, true, 0, expiresAt, null));
         }
         now = expiresAt;
         try (var exchange = open(); var bob = exchange.connectTrader("bob")) {
@@ -496,14 +620,14 @@ class SqliteJournalTest {
             assertEquals(trades.stream().mapToLong(t -> t.fill().price() * t.fill().qty()).sum(), candles.stream().mapToLong(Candle::turnover).sum());
             contents = contents(exchange);
         }
-        assertEquals(7, query(file, "PRAGMA user_version"));
+        assertEquals(8, query(file, "PRAGMA user_version"));
         assertEquals(List.of("2026-12-23.db", "2026-12-24.db"), historyFiles());
         assertFalse(Files.exists(dir.resolve("history.upgrading")));
         assertEquals(contents, contentsAfterReopening());
 
         try (var exchange = open(); var alice = exchange.connectTrader("alice"); var dave = exchange.connectTrader("dave")) {
             assertEquals(250, alice.submit("SPY", order(SELL, 1, 1)).orderId());
-            dave.submit("QQQ", new Order(BUY, 1, null, true, false, 1, null));
+            dave.submit("QQQ", new Order(BUY, 1, null, true, false, 1, null, null));
             assertTrue(exchange.history().trade("dave", 136).isPresent());
         }
     }

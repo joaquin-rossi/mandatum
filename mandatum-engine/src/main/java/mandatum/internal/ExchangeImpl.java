@@ -16,6 +16,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 import mandatum.ExchangeAdmin;
 import mandatum.Exchange;
@@ -72,7 +73,7 @@ class ExchangeImpl implements Exchange {
     private void expire() {
         journal.check();
         var now = now();
-        for (var book : books()) book.expire(now);
+        for (var book : books()) book.expire(now).forEach(this::await);
     }
 
     // As precise as it is recorded
@@ -82,6 +83,7 @@ class ExchangeImpl implements Exchange {
 
     private void restore(Journal.State state) {
         for (var s : state.symbols()) addBook(s.symbol(), s.decimals()).setPaused(s.paused());
+        state.lastPrices().forEach((symbol, price) -> getBook(symbol).restore(price));
         for (var order : state.openOrders()) getBook(order.symbol()).restore(order);
         nextOrderId.set(state.nextOrderId());
         nextTradeId.set(state.nextTradeId());
@@ -90,11 +92,11 @@ class ExchangeImpl implements Exchange {
     // Called holding the book's lock, so a book's operations are recorded and notified in order.
     private CompletableFuture<Void> publish(List<BookEvent> events) {
         var time = now();
-        return journal.append(new Journal.Entry(time, null, events), () -> dispatcher.publish(time, events));
+        return journal.append(new Journal.Entry(time, null, events), seq -> dispatcher.publish(seq, time, events));
     }
 
     // Runs the action after the events of the operations already made and before the next ones
-    CompletableFuture<Void> inOrder(Runnable action) {
+    CompletableFuture<Void> inOrder(LongConsumer action) {
         return journal.append(null, action);
     }
 
@@ -165,7 +167,7 @@ class ExchangeImpl implements Exchange {
     }
 
     private CompletableFuture<Void> publish(ExchangeUpdate symbol) {
-        return journal.append(new Journal.Entry(now(), symbol, List.of()), () -> dispatcher.publish(symbol));
+        return journal.append(new Journal.Entry(now(), symbol, List.of()), seq -> dispatcher.publish(symbol));
     }
 
     synchronized
@@ -207,7 +209,7 @@ class ExchangeImpl implements Exchange {
         CompletableFuture<Void> started;
         synchronized (this) {
             var created = decimals.entrySet().stream().map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue(), getBook(s.getKey()).isPaused())).toList();
-            started = inOrder(() -> exchangeView.start(listener, created));
+            started = inOrder(seq -> exchangeView.start(listener, created));
         }
         await(started);
         return listener;
@@ -221,7 +223,7 @@ class ExchangeImpl implements Exchange {
         CompletableFuture<Void> started;
         synchronized (book) {
             subscribing = symbolView.subscribe(book, types, listener);
-            started = inOrder(subscribing.start());
+            started = inOrder(seq -> subscribing.start().run());
         }
         await(started);
         return subscribing.subscription();
@@ -237,7 +239,22 @@ class ExchangeImpl implements Exchange {
             await(publish(List.of(new BookEvent.Rejected(symbol, participant, orderId, order, RejectReason.UNKNOWN_SYMBOL))));
             return new SubmitResult(orderId, RejectReason.UNKNOWN_SYMBOL, 0, List.of());
         }
-        var submission = book.submit(participant, orderId, order, now());
+        return result(orderId, book.submit(participant, orderId, order, now()));
+    }
+
+    SubmitResult replace(String participant, String symbol, long orderId, Long newQty, Long newPrice) {
+        Objects.requireNonNull(symbol, "symbol");
+        if (newPrice != null && newPrice <= 0) throw new IllegalArgumentException("price must be > 0: " + newPrice);
+        journal.check();
+        var book = findBook(symbol);
+        if (book == null) {
+            await(publish(List.of(new BookEvent.ReplaceRejected(symbol, participant, orderId, newQty, newPrice, RejectReason.UNKNOWN_SYMBOL))));
+            return new SubmitResult(orderId, RejectReason.UNKNOWN_SYMBOL, 0, List.of());
+        }
+        return result(orderId, book.replace(participant, orderId, newQty, newPrice, now()));
+    }
+
+    private SubmitResult result(long orderId, Book.Submission submission) {
         await(submission.recorded());
         return new SubmitResult(orderId, submission.rejection(), submission.filled(), List.copyOf(submission.selfTrades()));
     }
