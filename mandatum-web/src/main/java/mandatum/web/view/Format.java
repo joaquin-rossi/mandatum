@@ -77,13 +77,13 @@ public class Format {
         return price == null ? "–" : average(BigDecimal.valueOf(price), decimals);
     }
 
-    // An average, which may be between two prices
+    // An average, which may be between two prices, or a sum of prices by quantities
     public String average(String symbol, BigDecimal price) {
         return average(price, decimals(symbol));
     }
 
     public static String average(BigDecimal price, int decimals) {
-        return String.format(Locale.US, "%,." + decimals + "f", price.movePointLeft(decimals));
+        return price == null ? "–" : String.format(Locale.US, "%,." + decimals + "f", price.movePointLeft(decimals));
     }
 
     // For the inputs, which take no thousands separators

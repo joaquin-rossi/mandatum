@@ -4,6 +4,7 @@ import static mandatum.Side.BUY;
 import static mandatum.Side.SELL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -33,6 +34,7 @@ import mandatum.ExchangeEvent;
 import mandatum.Order;
 import mandatum.Position;
 import mandatum.PriceQty;
+import mandatum.RejectReason;
 import mandatum.Side;
 import mandatum.TraderConnection;
 import mandatum.TraderEvent;
@@ -144,7 +146,41 @@ class SqliteJournalTest {
             exchange.admin().setDecimals("QQQ", 4);
         }
         try (var exchange = Exchange.open(file)) {
-            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2), new ExchangeEvent.SymbolCreated("QQQ", 4)), symbols(exchange));
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, false), new ExchangeEvent.SymbolCreated("QQQ", 4, false)), symbols(exchange));
+        }
+    }
+
+    @Test
+    void aPausedSymbolStaysPaused() {
+        try (var exchange = Exchange.open(file)) {
+            List.of("SPY", "QQQ").forEach(exchange.admin()::createSymbol);
+            exchange.admin().setPaused("QQQ", true);
+        }
+        try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.SymbolCreated("QQQ", 0, true)), symbols(exchange));
+            assertEquals(RejectReason.SYMBOL_PAUSED, alice.submit("QQQ", order(BUY, 1, 1)).rejection());
+            exchange.admin().setPaused("QQQ", false);
+        }
+        try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
+            assertNull(alice.submit("QQQ", order(BUY, 1, 1)).rejection());
+        }
+    }
+
+    @Test
+    void upgradingAddsTheTurnoverToTheCandles() throws SQLException {
+        List<Candle> candles;
+        try (var exchange = Exchange.open(file)) {
+            SYMBOLS.forEach(exchange.admin()::createSymbol);
+            operate(exchange, 300, 7);
+            candles = exchange.history().candles("SPY", Duration.ofMinutes(5), Instant.EPOCH);
+        }
+        assertFalse(candles.isEmpty());
+        execute("ALTER TABLE candle DROP COLUMN turnover", "ALTER TABLE symbol DROP COLUMN paused", "PRAGMA user_version = 5");
+
+        for (int i = 0; i < 2; i++) {
+            try (var exchange = Exchange.open(file)) {
+                assertEquals(candles, exchange.history().candles("SPY", Duration.ofMinutes(5), Instant.EPOCH));
+            }
         }
     }
 
@@ -153,14 +189,14 @@ class SqliteJournalTest {
         try (var exchange = Exchange.open(file)) {
             exchange.admin().createSymbol("SPY", 2);
         }
-        execute("ALTER TABLE symbol DROP COLUMN decimals", "PRAGMA user_version = 4");
+        execute("ALTER TABLE symbol DROP COLUMN decimals", "ALTER TABLE symbol DROP COLUMN paused", "PRAGMA user_version = 4");
 
         try (var exchange = Exchange.open(file)) {
-            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0)), symbols(exchange));
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false)), symbols(exchange));
             exchange.admin().setDecimals("SPY", 2);
         }
         try (var exchange = Exchange.open(file)) {
-            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2)), symbols(exchange));
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, false)), symbols(exchange));
         }
     }
 
@@ -296,7 +332,7 @@ class SqliteJournalTest {
                 .anyMatch(c -> c.event() instanceof TraderEvent.Canceled e && e.reason() == CancelReason.REQUESTED));
             assertEquals(lastOrderId + 1, alice.submit("SPY", order(SELL, 100, 1)).orderId());
         }
-        assertEquals(5, query("PRAGMA user_version"));
+        assertEquals(6, query("PRAGMA user_version"));
     }
 
     @Test
@@ -309,7 +345,8 @@ class SqliteJournalTest {
             candles = exchange.history().candles("SPY", interval, Instant.EPOCH);
         }
         assertFalse(candles.isEmpty());
-        execute("DROP TABLE candle", "DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals", "PRAGMA user_version = 2");
+        execute("DROP TABLE candle", "DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals",
+            "ALTER TABLE symbol DROP COLUMN paused", "PRAGMA user_version = 2");
 
         // Once: the second time they are not added again
         for (int i = 0; i < 2; i++) {
@@ -328,7 +365,8 @@ class SqliteJournalTest {
             for (var name : TRADERS) positions.put(name, exchange.history().positions(name));
         }
         assertFalse(positions.get("alice").isEmpty());
-        execute("DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals", "PRAGMA user_version = 3");
+        execute("DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals", "ALTER TABLE symbol DROP COLUMN paused",
+            "PRAGMA user_version = 3");
 
         // Once: the second time they are not added again
         for (int i = 0; i < 2; i++) {

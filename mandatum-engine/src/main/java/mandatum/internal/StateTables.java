@@ -17,7 +17,8 @@ class StateTables {
         CREATE TABLE IF NOT EXISTS symbol (
             position INTEGER PRIMARY KEY,
             name TEXT NOT NULL UNIQUE,
-            decimals INTEGER NOT NULL DEFAULT 0
+            decimals INTEGER NOT NULL DEFAULT 0,
+            paused INTEGER NOT NULL DEFAULT 0
         )""",
         // position: when it got on the book, which gives its priority among the orders at its price
         """
@@ -40,7 +41,8 @@ class StateTables {
     };
 
     private final PreparedStatement addSymbol;
-    private final PreparedStatement updateSymbol;
+    private final PreparedStatement updateDecimals;
+    private final PreparedStatement updatePaused;
     private final PreparedStatement addOrder;
     private final PreparedStatement updateOrder;
     private final PreparedStatement removeOrder;
@@ -50,7 +52,8 @@ class StateTables {
 
     StateTables(Connection connection) throws SQLException {
         addSymbol = connection.prepareStatement("INSERT INTO symbol (name, decimals) VALUES (?, ?)");
-        updateSymbol = connection.prepareStatement("UPDATE symbol SET decimals = ? WHERE name = ?");
+        updateDecimals = connection.prepareStatement("UPDATE symbol SET decimals = ? WHERE name = ?");
+        updatePaused = connection.prepareStatement("UPDATE symbol SET paused = ? WHERE name = ?");
         addOrder = connection.prepareStatement("INSERT INTO open_order (order_id, symbol, participant, side, price, remaining) VALUES (?, ?, ?, ?, ?, ?)");
         updateOrder = connection.prepareStatement("UPDATE open_order SET remaining = ? WHERE order_id = ?");
         removeOrder = connection.prepareStatement("DELETE FROM open_order WHERE order_id = ?");
@@ -77,9 +80,14 @@ class StateTables {
                 updateOne(addSymbol);
             }
             case ExchangeUpdate.DecimalsChanged s -> {
-                updateSymbol.setInt(1, s.decimals());
-                updateSymbol.setString(2, s.symbol());
-                updateOne(updateSymbol);
+                updateDecimals.setInt(1, s.decimals());
+                updateDecimals.setString(2, s.symbol());
+                updateOne(updateDecimals);
+            }
+            case ExchangeUpdate.PausedChanged s -> {
+                updatePaused.setBoolean(1, s.paused());
+                updatePaused.setString(2, s.symbol());
+                updateOne(updatePaused);
             }
             case null, default -> {}
         }
@@ -144,7 +152,7 @@ class StateTables {
         var orders = new ArrayList<BookEvent.Rested>();
         try (var statement = connection.createStatement()) {
             try (var row = statement.executeQuery("SELECT * FROM symbol ORDER BY position")) {
-                while (row.next()) symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals")));
+                while (row.next()) symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals"), row.getBoolean("paused")));
             }
             try (var row = statement.executeQuery("SELECT * FROM open_order ORDER BY position")) {
                 while (row.next()) orders.add(order(row));

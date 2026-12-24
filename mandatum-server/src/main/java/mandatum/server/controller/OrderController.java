@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,6 +35,7 @@ public class OrderController {
     public record SubmitRequest(String symbol, Side side, long price, long qty) {}
     // selfTrades: the user's older orders that were canceled because this one would have traded with them
     public record SubmitResponse(long orderId, List<Long> selfTrades) {}
+    public record CancelAllResponse(List<Long> orderIds) {}
     public record ReduceRequest(long qty) {}
 
     private final Exchange exchange;
@@ -50,6 +52,14 @@ public class OrderController {
                 throw problem(HttpStatus.UNPROCESSABLE_CONTENT, "Order #" + result.orderId() + " rejected: " + reason);
             }
             return new SubmitResponse(result.orderId(), result.selfTrades());
+        }
+    }
+
+    // Those in a symbol, or all of them
+    @DeleteMapping
+    public CancelAllResponse cancelAll(@RequestParam(required = false) String symbol, Principal principal) {
+        try (var trader = exchange.connectTrader(principal.getName())) {
+            return new CancelAllResponse(symbol == null ? trader.cancelAll() : trader.cancelAll(symbol));
         }
     }
 

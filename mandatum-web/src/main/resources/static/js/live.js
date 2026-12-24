@@ -16,7 +16,9 @@
     let reloadedAt = Date.now();
 
     // Once a form is sent, stop: another request could take the message meant for the next page
-    addEventListener('submit', () => {
+    addEventListener('submit', e => {
+        const { confirm: question } = e.target.dataset;
+        if (question && !confirm(question)) return e.preventDefault();
         leaving = true;
         sessionStorage.scroll = `${scrollY} ${location.pathname}`;
     });
@@ -60,6 +62,7 @@
             const updated = page.querySelector(`[data-live="${region.dataset.live}"]`);
             if (updated) morph(region, updated);
         }
+        dispatchEvent(new Event('live-update'));
     }
 
     function morph(node, updated) {

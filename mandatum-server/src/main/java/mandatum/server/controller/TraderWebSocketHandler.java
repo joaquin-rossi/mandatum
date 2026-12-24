@@ -1,6 +1,7 @@
 package mandatum.server.controller;
 
 import java.io.IOException;
+import java.util.List;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -34,6 +35,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
     @JsonSubTypes({
         @JsonSubTypes.Type(value = Submit.class, name = "Submit"),
         @JsonSubTypes.Type(value = Cancel.class, name = "Cancel"),
+        @JsonSubTypes.Type(value = CancelAll.class, name = "CancelAll"),
         @JsonSubTypes.Type(value = Reduce.class, name = "Reduce"),
     })
     sealed interface Command {
@@ -42,10 +44,13 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
 
     record Submit(String requestId, String symbol, Side side, long price, long qty) implements Command {}
     record Cancel(String requestId, String symbol, long orderId) implements Command {}
+    // symbol: null for all of them
+    record CancelAll(String requestId, String symbol) implements Command {}
     record Reduce(String requestId, String symbol, long orderId, long qty) implements Command {}
 
     record SubmitResult(String requestId, long orderId) {}
     record CancelResult(String requestId, boolean ok) {}
+    record CancelAllResult(String requestId, List<Long> orderIds) {}
     record ReduceResult(String requestId, boolean ok) {}
     record CommandError(String requestId, String message) {}
 
@@ -95,6 +100,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
                     out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order).orderId()));
                 }
                 case Cancel c -> out.add(new CancelResult(c.requestId(), connection.cancel(c.symbol(), c.orderId())));
+                case CancelAll c -> out.add(new CancelAllResult(c.requestId(), c.symbol() == null ? connection.cancelAll() : connection.cancelAll(c.symbol())));
                 case Reduce r -> out.add(new ReduceResult(r.requestId(), connection.reduce(r.symbol(), r.orderId(), r.qty())));
             }
         } catch (IllegalArgumentException | IllegalStateException | NullPointerException e) {

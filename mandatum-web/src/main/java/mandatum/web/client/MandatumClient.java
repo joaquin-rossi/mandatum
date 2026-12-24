@@ -30,6 +30,8 @@ public class MandatumClient {
 
     public record SubmitResponse(long orderId, List<Long> selfTrades) {}
 
+    public record Account(String name, List<String> roles) {}
+
     // next: where the following page starts, null if there is none
     public record Activity(List<TraderEventLine> lines, Long next) {}
 
@@ -73,6 +75,20 @@ public class MandatumClient {
             .POST(HttpRequest.BodyPublishers.noBody()));
     }
 
+    public void setPaused(String token, String symbol, boolean paused) {
+        send(json(token, "/admin/symbols/" + symbol, "PATCH", mapper.createObjectNode().put("paused", paused)));
+    }
+
+    public List<Account> accounts(String token) {
+        return List.of(mapper.readValue(get(token, "/admin/users").orElseThrow(), Account[].class));
+    }
+
+    public void createAccount(String token, String name, String password, String role) {
+        var body = mapper.createObjectNode().put("name", name).put("password", password);
+        body.putArray("roles").add(role);
+        send(json(token, "/admin/users", "POST", body));
+    }
+
     public SubmitResponse submit(String token, String symbol, String side, long price, long qty) {
         var body = mapper.createObjectNode().put("symbol", symbol).put("side", side).put("price", price).put("qty", qty);
         return mapper.readValue(send(json(token, "/orders", "POST", body)).body(), SubmitResponse.class);
@@ -82,6 +98,14 @@ public class MandatumClient {
         send(HttpRequest.newBuilder(properties.resolve("/orders/" + orderId))
             .header("Authorization", bearer(token))
             .DELETE());
+    }
+
+    // symbol: null for every one. Returns how many
+    public int cancelAll(String token, String symbol) {
+        var response = send(HttpRequest.newBuilder(properties.resolve("/orders" + (symbol == null ? "" : "?symbol=" + symbol)))
+            .header("Authorization", bearer(token))
+            .DELETE());
+        return mapper.readTree(response.body()).get("orderIds").size();
     }
 
     public void reduce(String token, long orderId, long qty) {
@@ -117,14 +141,14 @@ public class MandatumClient {
         return get(token, "/trades/" + tradeId).map(body -> mapper.readValue(body, TradeInfo.class));
     }
 
-    public List<TradeInfo> trades(String token, String symbol, int limit) {
-        return get(token, "/symbols/" + symbol + "/trades?limit=" + limit)
+    public List<TradeInfo> trades(String symbol, int limit) {
+        return get(null, "/symbols/" + symbol + "/trades?limit=" + limit)
             .map(body -> List.of(mapper.readValue(body, TradeInfo[].class)))
             .orElse(List.of());
     }
 
-    public List<Candle> candles(String token, String symbol, ChartRange range, Instant from) {
-        return get(token, "/symbols/" + symbol + "/candles?seconds=" + range.getInterval().toSeconds() + "&from=" + from)
+    public List<Candle> candles(String symbol, ChartRange range, Instant from) {
+        return get(null, "/symbols/" + symbol + "/candles?seconds=" + range.getInterval().toSeconds() + "&from=" + from)
             .map(body -> List.of(mapper.readValue(body, Candle[].class)))
             .orElse(List.of());
     }
@@ -144,9 +168,12 @@ public class MandatumClient {
         return new Activity(lines.lines(), before);
     }
 
+    // token: null for what is public
     private Optional<String> get(String token, String path) {
         try {
-            return Optional.of(send(HttpRequest.newBuilder(properties.resolve(path)).header("Authorization", bearer(token)).GET()).body());
+            var request = HttpRequest.newBuilder(properties.resolve(path));
+            if (token != null) request.header("Authorization", bearer(token));
+            return Optional.of(send(request).body());
         } catch (NotFoundException e) {
             return Optional.empty();
         }

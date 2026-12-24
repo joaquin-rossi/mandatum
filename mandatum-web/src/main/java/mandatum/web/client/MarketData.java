@@ -28,13 +28,13 @@ import mandatum.web.WebProperties;
 
 import lombok.RequiredArgsConstructor;
 
-// Public market state, shared by every web user. Followed from mandatum-server with a technical user.
+// Public market state, shared by every web user
 @Component
 @RequiredArgsConstructor
 public class MarketData {
     public record Level(long price, long qty) {}
     public record Trade(long id, Instant time, long price, long qty, String aggressorSide) {}
-    public record Summary(String symbol, Level bestBid, Level bestAsk, Trade lastTrade) {}
+    public record Summary(String symbol, boolean paused, Level bestBid, Level bestAsk, Trade lastTrade) {}
 
     private final WebProperties properties;
     private final JsonMapper mapper;
@@ -49,13 +49,13 @@ public class MarketData {
     void start() {
         var uri = properties.resolve("/exchange/events");
         down.add(uri.toString());
-        SseStream.follow(client, uri, this::authorization, () -> up(uri), () -> down(uri), (type, data) -> {
-            if (type.equals("SymbolCreated") || type.equals("DecimalsChanged")) {
-                var event = mapper.readTree(data);
-                var symbol = event.get("symbol").asString();
-                follow(symbol, event.get("decimals").asInt());
-                changed(symbol);
-            }
+        SseStream.follow(client, uri, null, () -> up(uri), () -> down(uri), (type, data) -> {
+            var event = mapper.readTree(data);
+            var symbol = event.get("symbol").asString();
+            var book = follow(symbol);
+            if (event.has("decimals")) book.decimals = event.get("decimals").asInt();
+            if (event.has("paused")) book.paused = event.get("paused").asBoolean();
+            changed(symbol);
         });
     }
 
@@ -77,15 +77,14 @@ public class MarketData {
         return Optional.ofNullable(books.get(symbol));
     }
 
-    private void follow(String symbol, int decimals) {
+    private SymbolBook follow(String symbol) {
         var book = new SymbolBook(symbol);
         var followed = books.putIfAbsent(symbol, book);
-        (followed == null ? book : followed).decimals = decimals;
-        if (followed != null) return;
+        if (followed != null) return followed;
 
         var uri = properties.resolve("/symbols/" + symbol + "/events?types=LevelUpdated,Trade");
         down.add(uri.toString());
-        SseStream.follow(client, uri, this::authorization, () -> {
+        SseStream.follow(client, uri, null, () -> {
             load(book);
             up(uri);
         }, () -> down(uri), (type, data) -> {
@@ -98,6 +97,7 @@ public class MarketData {
             }
             changed(symbol);
         });
+        return book;
     }
 
     private void up(URI uri) {
@@ -117,19 +117,11 @@ public class MarketData {
     private void load(SymbolBook book) {
         book.reset();
         for (var range : ChartRange.values()) {
-            book.candles(range, server.candles(token(), book.symbol(), range, range.from(Instant.now())));
+            book.candles(range, server.candles(book.symbol(), range, range.from(Instant.now())));
         }
-        for (var t : server.trades(token(), book.symbol(), 1)) {
+        for (var t : server.trades(book.symbol(), 1)) {
             book.lastTrade(new Trade(t.tradeId(), t.time(), t.fill().price(), t.fill().qty(), t.aggressorSide()));
         }
-    }
-
-    private String authorization() {
-        return MandatumClient.bearer(token());
-    }
-
-    private String token() {
-        return server.token(properties.marketUser(), properties.marketPassword()).token();
     }
 
     public record Depth(List<Level> bids, List<Level> asks) {}
@@ -142,6 +134,7 @@ public class MarketData {
         private Trade lastTrade;
         // How many of the last digits of the prices are written after the point
         private volatile int decimals;
+        private volatile boolean paused;
 
         SymbolBook(String symbol) {
             this.symbol = symbol;
@@ -154,6 +147,11 @@ public class MarketData {
 
         public int decimals() {
             return decimals;
+        }
+
+        // It takes no new orders
+        public boolean paused() {
+            return paused;
         }
 
         // The level snapshot is resent on reconnect, so start from an empty book
@@ -204,7 +202,7 @@ public class MarketData {
         }
 
         public synchronized Summary summary() {
-            return new Summary(symbol, first(bids), first(asks), lastTrade);
+            return new Summary(symbol, paused, first(bids), first(asks), lastTrade);
         }
 
         private static List<Level> levels(TreeMap<Long, Long> side) {

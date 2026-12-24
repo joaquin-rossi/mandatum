@@ -51,6 +51,22 @@ class BookTest {
     }
 
     @Test
+    void cancelingAllIsOneOperation() {
+        long a = submit("alice", BUY, 99, 1);
+        long b = submit("alice", BUY, 99, 2);
+        submit("bob", BUY, 99, 5);
+        long c = submit("alice", SELL, 101, 3);
+
+        assertEquals(List.of(a, b, c), book.cancelAll("alice").orderIds());
+        assertEquals(List.of(
+            new BookEvent.Canceled("SPY", "alice", a, 1, CancelReason.REQUESTED),
+            new BookEvent.Canceled("SPY", "alice", b, 2, CancelReason.REQUESTED),
+            new BookEvent.Canceled("SPY", "alice", c, 3, CancelReason.REQUESTED),
+            new BookEvent.LevelChanged("SPY", BUY, 99, 5, pq(99, 5), null),
+            new BookEvent.LevelChanged("SPY", SELL, 101, 0, pq(99, 5), null)), events);
+    }
+
+    @Test
     void ordersThatDoNotCrossRest() {
         submit("alice", BUY, 99, 1);
         submit("alice", BUY, 98, 2);

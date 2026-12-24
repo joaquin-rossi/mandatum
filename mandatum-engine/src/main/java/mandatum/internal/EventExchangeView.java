@@ -18,15 +18,16 @@ class EventExchangeView implements Consumer<ExchangeUpdate> {
     void start(Listener<ExchangeEvent> listener, Collection<ExchangeUpdate.SymbolCreated> symbols) {
         listeners.add(listener);
         for (var s : symbols) {
-            listener.send(new ExchangeEvent.SymbolCreated(s.symbol(), s.decimals()));
+            listener.send(new ExchangeEvent.SymbolCreated(s.symbol(), s.decimals(), s.paused()));
         }
     }
 
     @Override
     public void accept(ExchangeUpdate update) {
         switch (update) {
-            case ExchangeUpdate.SymbolCreated u -> deliver(new ExchangeEvent.SymbolCreated(u.symbol(), u.decimals()));
+            case ExchangeUpdate.SymbolCreated u -> deliver(new ExchangeEvent.SymbolCreated(u.symbol(), u.decimals(), u.paused()));
             case ExchangeUpdate.DecimalsChanged u -> deliver(new ExchangeEvent.DecimalsChanged(u.symbol(), u.decimals()));
+            case ExchangeUpdate.PausedChanged u -> deliver(new ExchangeEvent.PausedChanged(u.symbol(), u.paused()));
             default -> {}
         }
     }

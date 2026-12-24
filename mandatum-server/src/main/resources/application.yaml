@@ -19,25 +19,8 @@ logging:
 mandatum:
   # Where the database (mandatum-server.db) is. Relative to the working directory; delete it to start from scratch
   data-dir: data/server
-  users:
-    - name: admin
-      password: admin
-      roles: [ADMIN]
-    - name: alice
-      password: alice
-      roles: [TRADER]
-    - name: bob
-      password: bob
-      roles: [TRADER]
-    # scripts/bots.py
-    - name: bot-bid
-      password: bot-bid
-      roles: [TRADER]
-    - name: bot-ask
-      password: bot-ask
-      roles: [TRADER]
-    # Technical user mandatum-web uses to follow market data
-    - name: web
-      password: web
-      roles: [VIEWER]
+  # The first user, created when there is none; it creates the others
+  admin:
+    name: admin
+    password: admin
   token-ttl: 30m

@@ -47,13 +47,17 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 
 .page { max-width: 1100px; margin: 0 auto; padding: 20px; }
 .page-title { display: flex; align-items: center; gap: 16px; min-height: 32px; margin-bottom: 16px; }
-.page-title button { margin-left: auto; }
+.title-actions { display: flex; gap: 8px; margin-left: auto; }
+.title-actions form { margin: 0; }
+.paused { padding: 1px 6px; border-radius: 2px; background: #fff7e0; color: #7a5200; font-size: 12px; font-weight: 600; }
 .last { font-variant-numeric: tabular-nums; }
 .last strong { font-size: 16px; }
 .panel-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 12px; font-size: 13px; }
 .panel-head h2 { margin: 0; }
 /* As high with a pager as without it */
 .list-head { align-items: center; min-height: 28px; }
+.list-head form { margin: 0; }
+.list-head form button { height: 28px; padding: 0 10px; font-size: 13px; }
 .pager { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
 .pager span:first-child { margin-right: 6px; }
 .pager .button { height: 28px; padding: 0 10px; font-size: 13px; }
@@ -75,7 +79,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
     .tabs label { display: block; padding: 6px 0; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; }
     .tabs label:has(:checked) { color: var(--text); border-color: var(--accent); }
     .tabbed h2 { display: none; }
-    .tabbed .list-head:not(:has(.pager)) { display: none; }
+    .tabbed .list-head:not(:has(.pager, form)) { display: none; }
     .tabbed .pager { flex: 1; }
     .tabbed .pager span:first-child { margin-right: auto; }
     body:has(#tab-orders:checked) .activity-panel, body:has(#tab-activity:checked) .orders-panel { display: none; }
@@ -92,10 +96,16 @@ table.activity td { white-space: normal; vertical-align: top; }
 table.data th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 table.data td { padding: 6px 8px; border-bottom: 1px solid #eef0f2; }
 table.data tbody tr:last-child td { border-bottom: 0; }
+.market th:first-child { width: 128px; }
+.market th.qty { width: 72px; }
+.market th.turnover { width: 152px; }
+@media (max-width: 1000px) { .turnover { display: none; } }
+@media (max-width: 800px) { .market .qty { display: none; } }
 /* The whole row goes to the symbol */
 .market tbody tr { position: relative; }
 .market .symbol a::after { content: ""; position: absolute; inset: 0; }
 .market tbody tr:has(a):hover { background: var(--bg); }
+.cancel-orders { width: 128px; }
 .strong { font-weight: 600; }
 .num { text-align: right !important; font-variant-numeric: tabular-nums; }
 .bid { color: var(--bid); }
@@ -103,12 +113,12 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .empty { color: var(--muted); text-align: center; padding: 16px 8px; }
 
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-input {
+input, select {
     font: inherit; font-size: 14px; color: var(--text);
     height: 32px; padding: 0 8px;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
 }
-input:focus { outline: 2px solid rgba(31, 95, 191, .25); border-color: var(--accent); }
+input:focus, select:focus { outline: 2px solid rgba(31, 95, 191, .25); border-color: var(--accent); }
 button, .button {
     font: inherit; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer;
@@ -144,6 +154,10 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 .side-sell { border-radius: 0 var(--radius) var(--radius) 0; }
 .side-buy:has(:checked) { background: var(--bid); border-color: var(--bid); color: #fff; }
 .side-sell:has(:checked) { background: var(--ask); border-color: var(--ask); color: #fff; }
+.estimate { display: grid; gap: 4px; margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.estimate div { display: flex; justify-content: space-between; gap: 12px; }
+.estimate dt { color: var(--muted); }
+.estimate dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .quote { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .row-form { display: flex; gap: 6px; margin: 0; }
 .row-form input { width: 96px; }
@@ -223,7 +237,7 @@ p.empty { margin: 0; }
 .chart-tip dd { margin: 0; text-align: right; font-weight: 600; }
 .chart-tip .chart-tip-title { grid-column: 1 / -1; }
 
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; font-variant-numeric: tabular-nums; }
 .stats dt { font-size: 12px; color: var(--muted); }
 .stats dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -310,12 +324,19 @@ p.empty { margin: 0; }
     .brand { display: none; }
     .as-of-label { display: none; }
     .as-of-error::first-letter { text-transform: uppercase; }
+    /* Instead of a second line */
+    .last:has(.paused) .muted { display: none; }
     .panel { padding: 12px; }
     .page-title { flex-wrap: wrap; gap: 8px 12px; }
     /* Smaller, and iOS zooms in when typing */
-    input { font-size: 16px; }
+    input, select { font-size: 16px; }
     td button { height: 36px; }
-    .pager .button { height: 36px; }
+    .pager .button, .list-head form button { height: 36px; }
+    .cancel-orders { width: 84px; }
+    /* Three and two */
+    .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .stats div { grid-column: span 2; }
+    .stats div:nth-child(n+4) { grid-column: span 3; }
     .toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
     .wide { display: none; }
 

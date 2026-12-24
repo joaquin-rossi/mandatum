@@ -1,9 +1,11 @@
 package mandatum.internal;
 
 sealed interface ExchangeUpdate {
-    record SymbolCreated(String symbol, int decimals) implements ExchangeUpdate {}
+    record SymbolCreated(String symbol, int decimals, boolean paused) implements ExchangeUpdate {}
 
     record DecimalsChanged(String symbol, int decimals) implements ExchangeUpdate {}
+
+    record PausedChanged(String symbol, boolean paused) implements ExchangeUpdate {}
 
     record Connected(String participant) implements ExchangeUpdate {}
 

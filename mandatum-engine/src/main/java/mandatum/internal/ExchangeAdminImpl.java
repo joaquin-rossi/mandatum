@@ -17,4 +17,9 @@ class ExchangeAdminImpl implements ExchangeAdmin {
     public void setDecimals(String symbol, int decimals) {
         exchange.setDecimals(symbol, decimals);
     }
+
+    @Override
+    public void setPaused(String symbol, boolean paused) {
+        exchange.setPaused(symbol, paused);
+    }
 }

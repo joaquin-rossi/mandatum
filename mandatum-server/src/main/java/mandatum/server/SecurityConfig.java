@@ -8,11 +8,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.crypto.password.NoOpPasswordEncoder;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 
@@ -28,6 +25,8 @@ public class SecurityConfig {
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
+                // Market data is public
+                .requestMatchers(HttpMethod.GET, "/exchange/events", "/symbols/**").permitAll()
                 .requestMatchers("/admin/**").hasRole("ADMIN")
                 .requestMatchers("/trader", "/trader/**").hasRole("TRADER")
                 .requestMatchers(HttpMethod.GET).authenticated()
@@ -39,22 +38,9 @@ public class SecurityConfig {
             .build();
     }
 
-    // Passwords in application.yaml are plain text for now. To hash them, replace this
-    // with e.g. BCryptPasswordEncoder and store the hashes in application.yaml.
+    // Slow on purpose: a client that makes many requests should get a token
     @Bean
-    @SuppressWarnings("deprecation")
     PasswordEncoder passwordEncoder() {
-        return NoOpPasswordEncoder.getInstance();
-    }
-
-    @Bean
-    UserDetailsService userDetailsService(MandatumProperties properties) {
-        var users = properties.users().stream()
-            .map(u -> User.withUsername(u.name())
-                .password(u.password())
-                .roles(u.roles().toArray(String[]::new))
-                .build())
-            .toList();
-        return new InMemoryUserDetailsManager(users);
+        return new BCryptPasswordEncoder();
     }
 }

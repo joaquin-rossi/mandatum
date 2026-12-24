@@ -14,13 +14,13 @@ import mandatum.web.client.ChartRange;
 // a box as wide as the number of intervals and 100 high. change: from the first trade of the range to the last.
 // candles: null when it is a line. gutter: characters of the longest price.
 public record PriceChart(ChartRange range, boolean empty, String change, String changePercent, int direction,
-                         Long high, Long low, long volume, String line, String area, Candles candles, String volumes,
+                         Long high, Long low, long volume, BigDecimal turnover, String line, String area, Candles candles, String volumes,
                          List<Point> points, List<PriceTick> prices, List<TimeTick> times, Long last, double lastTop, int gutter) {
     // up and down: those that closed at or above their open, and the others; idle: where nothing traded
     public record Candles(String up, String down, String idle) {}
     // An interval, from the first with trades; without trades, the price is the one before. In percentages;
     // right: whether it is on the right half
-    public record Point(Instant start, long open, long high, long low, long price, long qty, long trades, double left, double width, double top, boolean right) {}
+    public record Point(Instant start, long open, long high, long low, long price, long qty, long turnover, long trades, double left, double width, double top, boolean right) {}
     // labeled: not when the last price is written over it
     public record PriceTick(String price, double top, boolean labeled) {}
     public record TimeTick(Instant time, double left) {}
@@ -31,7 +31,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
         var from = range.from(now);
         var times = times(range, from);
         if (candles.isEmpty()) {
-            return new PriceChart(range, true, null, null, 0, null, null, 0, "", "", null, "", List.of(), List.of(), times, null, 0, 0);
+            return new PriceChart(range, true, null, null, 0, null, null, 0, null, "", "", null, "", List.of(), List.of(), times, null, 0, 0);
         }
 
         long high = candles.stream().mapToLong(Candle::high).max().orElseThrow();
@@ -57,7 +57,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
         line.append("H").append(range.count());
 
         return new PriceChart(range, false, (last > open ? "+" : "") + Format.price(last - open, decimals), percent(open, last), Long.signum(last - open),
-            high, low, volume, line.toString(), line + "V100H" + first + "z",
+            high, low, volume, turnover(candles), line.toString(), line + "V100H" + first + "z",
             asCandles ? candles(points, first, y) : null, volumes.toString(),
             points, y.ticks(last, decimals), times, last, y.top(last), Format.price((long) y.high, decimals).length());
     }
@@ -74,7 +74,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
             if (last == null) continue;
             long close = last.close();
             points.add(new Point(start, traded ? last.open() : close, traded ? last.high() : close, traded ? last.low() : close, close,
-                traded ? last.qty() : 0, traded ? last.trades() : 0,
+                traded ? last.qty() : 0, traded ? last.turnover() : 0, traded ? last.trades() : 0,
                 round(i * 100 / count), round(100 / count), y.top(close), i >= count / 2));
         }
         return points;
@@ -97,6 +97,10 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
                 .append("M").append(left).append(",").append(top).append("h").append(BAR).append("V").append(bottom).append("h-").append(BAR).append("z");
         }
         return new Candles(up.toString(), down.toString(), idle.toString());
+    }
+
+    static BigDecimal turnover(List<Candle> candles) {
+        return candles.stream().map(c -> BigDecimal.valueOf(c.turnover())).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     static String percent(long from, long to) {

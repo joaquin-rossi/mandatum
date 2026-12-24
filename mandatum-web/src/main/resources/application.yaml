@@ -26,6 +26,3 @@ logging:
 mandatum:
   server:
     url: http://localhost:8080
-    # Technical user used to follow market data for all web users
-    market-user: web
-    market-password: web

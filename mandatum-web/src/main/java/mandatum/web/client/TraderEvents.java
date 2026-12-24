@@ -44,8 +44,7 @@ public class TraderEvents {
     private Followed start(String token) {
         var f = new Followed();
         // The Open events are the snapshot sent on connect, already covered by the connect itself
-        f.stream = SseStream.follow(client, properties.resolve("/trader/events"), () -> MandatumClient.bearer(token),
-            f::changed, f::changed, (type, data) -> {
+        f.stream = SseStream.follow(client, properties.resolve("/trader/events"), token, f::changed, f::changed, (type, data) -> {
                 if (!type.equals("Open")) f.changed();
             });
         return f;

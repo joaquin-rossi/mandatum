@@ -2,13 +2,12 @@ package mandatum.server;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("mandatum")
 public record MandatumProperties(
-    List<User> users,
+    Admin admin,
     Duration tokenTtl,
     Path dataDir
 ) {
@@ -21,9 +20,6 @@ public record MandatumProperties(
         return dataDir.toAbsolutePath().resolve("mandatum-server.db");
     }
 
-    public record User(
-        String name,
-        String password,
-        List<String> roles
-    ) {}
+    // The first user, created when there is none
+    public record Admin(String name, String password) {}
 }

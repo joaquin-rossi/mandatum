@@ -53,7 +53,7 @@ class ExchangeImpl implements Exchange {
     }
 
     private void restore(Journal.State state) {
-        for (var s : state.symbols()) addBook(s.symbol(), s.decimals());
+        for (var s : state.symbols()) addBook(s.symbol(), s.decimals()).setPaused(s.paused());
         for (var order : state.openOrders()) getBook(order.symbol()).restore(order);
         nextOrderId.set(state.nextOrderId());
         nextTradeId.set(state.nextTradeId());
@@ -73,9 +73,11 @@ class ExchangeImpl implements Exchange {
         journal.await(done);
     }
 
-    private void addBook(String symbol, int decimals) {
+    private Book addBook(String symbol, int decimals) {
         this.decimals.put(symbol, decimals);
-        symbols.put(symbol, new Book(symbol, nextTradeId::getAndIncrement, this::publish));
+        var book = new Book(symbol, nextTradeId::getAndIncrement, this::publish);
+        symbols.put(symbol, book);
+        return book;
     }
 
     @Override
@@ -106,6 +108,11 @@ class ExchangeImpl implements Exchange {
         await(changeDecimals(symbol, decimals));
     }
 
+    void setPaused(String symbol, boolean paused) {
+        journal.check();
+        await(changePaused(symbol, paused));
+    }
+
     private static void checkDecimals(int decimals) {
         if (decimals < 0 || decimals > MAX_DECIMALS) throw new IllegalArgumentException("The decimals must be from 0 to " + MAX_DECIMALS);
     }
@@ -115,6 +122,16 @@ class ExchangeImpl implements Exchange {
         getBook(symbol);
         this.decimals.put(symbol, decimals);
         return publish(new ExchangeUpdate.DecimalsChanged(symbol, decimals));
+    }
+
+    // Holding the book's lock too, so its operations are recorded and notified on the right side of the change
+    synchronized
+    private CompletableFuture<Void> changePaused(String symbol, boolean paused) {
+        var book = getBook(symbol);
+        synchronized (book) {
+            book.setPaused(paused);
+            return publish(new ExchangeUpdate.PausedChanged(symbol, paused));
+        }
     }
 
     private CompletableFuture<Void> publish(ExchangeUpdate symbol) {
@@ -128,7 +145,7 @@ class ExchangeImpl implements Exchange {
         }
 
         addBook(symbol, decimals);
-        return publish(new ExchangeUpdate.SymbolCreated(symbol, decimals));
+        return publish(new ExchangeUpdate.SymbolCreated(symbol, decimals, false));
     }
 
     @Override
@@ -159,7 +176,7 @@ class ExchangeImpl implements Exchange {
         var listener = exchangeView.listener(consumer);
         CompletableFuture<Void> started;
         synchronized (this) {
-            var created = decimals.entrySet().stream().map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue())).toList();
+            var created = decimals.entrySet().stream().map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue(), getBook(s.getKey()).isPaused())).toList();
             started = inOrder(() -> exchangeView.start(listener, created));
         }
         await(started);
@@ -192,7 +209,7 @@ class ExchangeImpl implements Exchange {
         }
         var submission = book.submit(participant, orderId, order);
         await(submission.recorded());
-        return new SubmitResult(orderId, null, List.copyOf(submission.selfTrades()));
+        return new SubmitResult(orderId, submission.rejection(), List.copyOf(submission.selfTrades()));
     }
 
     boolean cancel(String participant, String symbol, long orderId) {
@@ -206,6 +223,21 @@ class ExchangeImpl implements Exchange {
         var result = book.cancel(participant, orderId);
         await(result.recorded());
         return result.ok();
+    }
+
+    List<Long> cancelAll(String participant) {
+        return cancelAll(participant, books());
+    }
+
+    List<Long> cancelAll(String participant, String symbol) {
+        return cancelAll(participant, List.of(getBook(symbol)));
+    }
+
+    private List<Long> cancelAll(String participant, List<Book> books) {
+        journal.check();
+        var cancellations = books.stream().map(b -> b.cancelAll(participant)).toList();
+        cancellations.forEach(c -> await(c.recorded()));
+        return cancellations.stream().flatMap(c -> c.orderIds().stream()).toList();
     }
 
     boolean reduce(String participant, String symbol, long orderId, long newQty) {

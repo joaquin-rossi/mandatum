@@ -82,6 +82,18 @@ class TraderConnectionImpl implements TraderConnection {
     }
 
     @Override
+    public List<Long> cancelAll() {
+        checkOpen();
+        return exchange.cancelAll(participant);
+    }
+
+    @Override
+    public List<Long> cancelAll(String symbol) {
+        checkOpen();
+        return exchange.cancelAll(participant, symbol);
+    }
+
+    @Override
     public boolean reduce(String symbol, long orderId, long newQty) {
         checkOpen();
         return exchange.reduce(participant, symbol, orderId, newQty);

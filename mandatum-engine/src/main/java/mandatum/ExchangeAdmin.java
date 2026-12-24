@@ -10,4 +10,7 @@ public interface ExchangeAdmin {
     void createSymbol(String symbol, int decimals);
 
     void setDecimals(String symbol, int decimals);
+
+    // A paused symbol rejects new orders. Those on its book stay, and can be reduced and canceled.
+    void setPaused(String symbol, boolean paused);
 }

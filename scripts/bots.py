@@ -27,6 +27,7 @@ LEVEL_QTY = 400  # typical quantity at a price
 ORDERS = 3  # and in how many orders
 TRADE_QTY = 25  # typical quantity of one that takes others
 LEVELS = 25  # prices with orders on each side
+PAUSED_WAIT = 2  # seconds between attempts while the symbol is paused
 MAX_WAIT = 10  # seconds between attempts when the server does not answer
 PULL = 0.01  # part of the way back to the center covered in a minute
 
@@ -37,7 +38,13 @@ class Client:
     def __init__(self, server, user):
         url = urlsplit(server)
         self.connection = (HTTPSConnection if url.scheme == "https" else HTTPConnection)(url.netloc, timeout=10)
-        self.headers = {"Authorization": "Basic " + b64encode(f"{user}:{user}".encode()).decode(), "Content-Type": "application/json"}
+        self.password = "Basic " + b64encode(f"{user}:{user}".encode()).decode()
+        self.headers = {"Authorization": self.password, "Content-Type": "application/json"}
+
+    def get_token(self):
+        """The server takes its time to check a password, but not a token. It lasts for some time."""
+        self.headers["Authorization"] = self.password
+        self.headers["Authorization"] = "Bearer " + self.send("POST", "/auth/token")["token"]
 
     def send(self, method, path, body=None, ignore=()):
         """Waits for the server as long as it takes when it does not answer, a bit more after each attempt."""
@@ -56,6 +63,9 @@ class Client:
                         return json.loads(content) if content else None
                     if response.status in ignore:
                         return None
+                    if response.status == 401 and self.headers["Authorization"] != self.password:
+                        self.get_token()
+                        continue
                     raise SystemExit(f"{method} {path}: {response.status} {content.decode()}")
                 error = f"{response.status} {response.reason}"
             except (OSError, HTTPException) as e:
@@ -72,6 +82,7 @@ class Client:
 class Bot:
     def __init__(self, server, symbol, side):
         self.client = Client(server, "bot-bid" if side == "BUY" else "bot-ask")
+        self.client.get_token()
         self.symbol, self.side = symbol, side
         self.away = -1 if side == "BUY" else 1  # where its prices are, seen from the fair price
         self.orders = {}  # id -> (price, qty)
@@ -83,7 +94,14 @@ class Bot:
 
     def submit(self, price, qty):
         order = {"symbol": self.symbol, "side": self.side, "price": max(1, price), "qty": qty}
-        self.orders[self.client.send("POST", "/orders", order)["orderId"]] = (price, qty)
+        paused = False
+        # 422: rejected, which is only because the symbol is paused
+        while (accepted := self.client.send("POST", "/orders", order, ignore=(422,))) is None:
+            if not paused:
+                print(f"{self.symbol} is paused. Waiting", flush=True)
+            paused = True
+            time.sleep(PAUSED_WAIT)
+        self.orders[accepted["orderId"]] = (price, qty)
 
     def reduce(self, order_id, qty):
         # It may have less left by now
@@ -238,6 +256,8 @@ def last_price(client, symbol):
 def run(args):
     admin = Client(args.server, "admin")
     # 409: it already exists
+    for name in "bot-bid", "bot-ask":
+        admin.send("POST", "/admin/users", {"name": name, "password": name, "roles": ["TRADER"]}, ignore=(409,))
     admin.send("POST", f"/admin/symbols/{args.symbol}", ignore=(409,))
     admin.send("PATCH", f"/admin/symbols/{args.symbol}", {"decimals": args.decimals})
     buyer, seller = Bot(args.server, args.symbol, "BUY"), Bot(args.server, args.symbol, "SELL")

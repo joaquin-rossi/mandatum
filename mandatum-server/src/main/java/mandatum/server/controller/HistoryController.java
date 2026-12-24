@@ -62,8 +62,9 @@ public class HistoryController {
 
     @GetMapping("/symbols/{symbol}/trades")
     public List<TradeDetails> trades(@PathVariable String symbol, @RequestParam(defaultValue = "20") int limit, Principal principal) {
+        var participant = principal == null ? null : principal.getName();
         if (!exchange.symbols().contains(symbol)) throw new UnknownSymbolException(symbol);
-        return history.trades(principal.getName(), symbol, Math.clamp(limit, 1, MAX_LIMIT));
+        return history.trades(participant, symbol, Math.clamp(limit, 1, MAX_LIMIT));
     }
 
     // from: e.g. 2026-01-02T10:00:00Z

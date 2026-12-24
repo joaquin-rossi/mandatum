@@ -7,7 +7,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.function.BiConsumer;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import lombok.extern.slf4j.Slf4j;
@@ -21,17 +20,15 @@ final class SseStream implements AutoCloseable {
     private volatile boolean closed;
     private volatile Stream<String> body;
 
-    // onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
-    private SseStream(HttpClient client, URI uri, Supplier<String> authorization, Runnable onConnect, Runnable onDisconnect,
+    // token: null for what is public. onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
+    private SseStream(HttpClient client, URI uri, String token, Runnable onConnect, Runnable onDisconnect,
                       BiConsumer<String, String> onEvent) {
         thread = Thread.ofVirtual().name("sse " + uri.getPath()).unstarted(() -> {
             while (!closed) {
                 try {
-                    var request = HttpRequest.newBuilder(uri)
-                        .header("Authorization", authorization.get())
-                        .header("Accept", "text/event-stream")
-                        .build();
-                    var response = client.send(request, HttpResponse.BodyHandlers.ofLines());
+                    var request = HttpRequest.newBuilder(uri).header("Accept", "text/event-stream");
+                    if (token != null) request.header("Authorization", MandatumClient.bearer(token));
+                    var response = client.send(request.build(), HttpResponse.BodyHandlers.ofLines());
                     body = response.body();
                     if (closed) {
                         body.close();
@@ -60,9 +57,9 @@ final class SseStream implements AutoCloseable {
         });
     }
 
-    static SseStream follow(HttpClient client, URI uri, Supplier<String> authorization, Runnable onConnect, Runnable onDisconnect,
+    static SseStream follow(HttpClient client, URI uri, String token, Runnable onConnect, Runnable onDisconnect,
                             BiConsumer<String, String> onEvent) {
-        var stream = new SseStream(client, uri, authorization, onConnect, onDisconnect, onEvent);
+        var stream = new SseStream(client, uri, token, onConnect, onDisconnect, onEvent);
         stream.thread.start();
         return stream;
     }

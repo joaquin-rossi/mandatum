@@ -185,8 +185,8 @@ abstract class ExchangeHistoryTest {
         // Long enough for all of them to be in the same one
         var interval = Duration.ofDays(36_500);
         var start = Instant.EPOCH;
-        assertEquals(List.of(new Candle(start, 100, 103, 98, 101, 8, 4, 3)), history.candles("SPY", interval, Instant.now()));
-        assertEquals(List.of(new Candle(start, 50, 50, 50, 50, 9, 1, 4)), history.candles("QQQ", interval, Instant.now()));
+        assertEquals(List.of(new Candle(start, 100, 103, 98, 101, 8, 804, 4, 3)), history.candles("SPY", interval, Instant.now()));
+        assertEquals(List.of(new Candle(start, 50, 50, 50, 50, 9, 450, 1, 4)), history.candles("QQQ", interval, Instant.now()));
         assertEquals(List.of(), history.candles("XXX", interval, Instant.now()));
         assertEquals(List.of(), history.candles("SPY", Duration.ofMinutes(1), Instant.now().plusSeconds(120)));
         // Not whole minutes

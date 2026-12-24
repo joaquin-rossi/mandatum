@@ -140,7 +140,7 @@ class ExchangeTest {
         exchange.subscribe(events::add);
         exchange.admin().createSymbol("QQQ", 2);
 
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0), new ExchangeEvent.SymbolCreated("QQQ", 2)), events);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.SymbolCreated("QQQ", 2, false)), events);
     }
 
     @Test
@@ -148,15 +148,54 @@ class ExchangeTest {
         var events = new ArrayList<ExchangeEvent>();
         exchange.subscribe(events::add);
         exchange.admin().setDecimals("SPY", 2);
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0), new ExchangeEvent.DecimalsChanged("SPY", 2)), events);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.DecimalsChanged("SPY", 2)), events);
 
         events.clear();
         exchange.subscribe(events::add);
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2)), events);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, false)), events);
 
         assertThrows(UnknownSymbolException.class, () -> exchange.admin().setDecimals("XXX", 2));
         assertThrows(IllegalArgumentException.class, () -> exchange.admin().setDecimals("SPY", -1));
         assertThrows(IllegalArgumentException.class, () -> exchange.admin().createSymbol("QQQ", 9));
+    }
+
+    @Test
+    void aPausedSymbolOnlyRejectsNewOrders() {
+        long first = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+        long second = alice.submit("SPY", order(SELL, 101, 5)).orderId();
+        var changes = new ArrayList<ExchangeEvent>();
+        exchange.subscribe(changes::add);
+        var events = new ArrayList<TraderEvent>();
+        bob.subscribe(events::add);
+
+        exchange.admin().setPaused("SPY", true);
+        assertEquals(new SubmitResult(second + 1, RejectReason.SYMBOL_PAUSED, List.of()), bob.submit("SPY", order(BUY, 100, 5)));
+        assertEquals(List.of(new TraderEvent.Rejected("SPY", second + 1, order(BUY, 100, 5), RejectReason.SYMBOL_PAUSED)), events);
+        assertTrue(alice.reduce("SPY", first, 2));
+        assertTrue(alice.cancel("SPY", second));
+
+        exchange.admin().setPaused("SPY", false);
+        assertEquals(null, bob.submit("SPY", order(BUY, 100, 2)).rejection());
+        assertEquals(List.of(), exchange.history().openOrders("alice"));
+
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.PausedChanged("SPY", true),
+            new ExchangeEvent.PausedChanged("SPY", false)), changes);
+        assertThrows(UnknownSymbolException.class, () -> exchange.admin().setPaused("XXX", true));
+    }
+
+    @Test
+    void cancelingAllIsOnlyForTheOwnOrders() {
+        exchange.admin().createSymbol("QQQ");
+        long a = alice.submit("SPY", order(BUY, 98, 1)).orderId();
+        long b = alice.submit("QQQ", order(BUY, 50, 1)).orderId();
+        long c = alice.submit("SPY", order(SELL, 102, 1)).orderId();
+        bob.submit("SPY", order(BUY, 98, 4));
+
+        assertEquals(List.of(a, c), alice.cancelAll("SPY"));
+        assertEquals(List.of(), alice.cancelAll("SPY"));
+        assertEquals(List.of(b), alice.cancelAll());
+        assertEquals(1, exchange.history().openOrders("bob").size());
+        assertThrows(UnknownSymbolException.class, () -> alice.cancelAll("XXX"));
     }
 
     @Test

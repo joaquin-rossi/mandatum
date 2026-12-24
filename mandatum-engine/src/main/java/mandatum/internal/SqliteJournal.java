@@ -26,7 +26,7 @@ import mandatum.ExchangeHistory;
 // books never wait for the disk, and many operations share each wait.
 // After a failed write no more operations are accepted.
 class SqliteJournal implements Journal {
-    private static final int VERSION = 5;
+    private static final int VERSION = 6;
     private static final int MAX_BATCH = 1_000;
 
     private record Item(Entry entry, Runnable then, CompletableFuture<Void> done) {}
@@ -192,7 +192,8 @@ class SqliteJournal implements Journal {
     }
 
     // Creates what is missing. The first version had only the events, the second no candles and the third no
-    // positions: they are built from the events, once. The fourth had no decimals.
+    // positions: they are built from the events, once. The fourth had no decimals, and
+    // the fifth could not pause symbols and had no turnover in the candles, which are built again.
     private static void upgrade(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
             statement.execute("BEGIN IMMEDIATE");
@@ -202,17 +203,19 @@ class SqliteJournal implements Journal {
             }
             if (version > VERSION) throw new SQLException("Written by a newer version: " + version);
 
+            if (version <= 5) statement.execute("DROP TABLE IF EXISTS candle");
             EventTable.create(connection);
             StateTables.create(connection);
             CandleTable.create(connection);
             PositionTable.create(connection);
             if (version >= 2 && version <= 4) statement.execute("ALTER TABLE symbol ADD COLUMN decimals INTEGER NOT NULL DEFAULT 0");
+            if (version >= 2 && version <= 5) statement.execute("ALTER TABLE symbol ADD COLUMN paused INTEGER NOT NULL DEFAULT 0");
             if (version == 1) {
                 var tables = new StateTables(connection);
                 EventTable.readAll(connection, tables::apply);
                 tables.saveIds();
             }
-            if (version == 1 || version == 2) EventTable.readTrades(connection, new CandleTable(connection)::apply);
+            if (version >= 1 && version <= 5) EventTable.readTrades(connection, new CandleTable(connection)::apply);
             if (version >= 1 && version <= 3) EventTable.readTrades(connection, new PositionTable(connection)::apply);
             statement.execute("PRAGMA user_version = " + VERSION);
             statement.execute("COMMIT");

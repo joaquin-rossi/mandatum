@@ -131,7 +131,7 @@ final class EventTable {
             while (row.next()) {
                 var time = time(row);
                 consumer.accept(row.getString("type").equals(SYMBOL_CREATED)
-                    ? new Journal.Entry(time, new ExchangeUpdate.SymbolCreated(row.getString("symbol"), 0), List.of())
+                    ? new Journal.Entry(time, new ExchangeUpdate.SymbolCreated(row.getString("symbol"), 0, false), List.of())
                     : new Journal.Entry(time, null, List.of(read(row))));
             }
         }

@@ -23,7 +23,10 @@ import lombok.RequiredArgsConstructor;
 class Book {
     // The operation is done in the book, but it must not be confirmed until it is recorded
     record Result(boolean ok, CompletableFuture<Void> recorded) {}
-    record Submission(List<Long> selfTrades, CompletableFuture<Void> recorded) {}
+    // rejection: null when it was accepted
+    record Submission(RejectReason rejection, List<Long> selfTrades, CompletableFuture<Void> recorded) {}
+
+    record Cancellation(List<Long> orderIds, CompletableFuture<Void> recorded) {}
 
     private final String symbol;
     private final LongSupplier tradeIds;
@@ -33,8 +36,14 @@ class Book {
     private final TreeMap<Long, BookLevel> bids = new TreeMap<>(Comparator.reverseOrder());
     private final TreeMap<Long, BookLevel> asks = new TreeMap<>();
     private final Map<Long, BookOrder> orders = new HashMap<>();
+    private boolean paused;
 
     public synchronized Submission submit(String owner, long orderId, Order order) {
+        if (paused) {
+            return new Submission(RejectReason.SYMBOL_PAUSED, List.of(),
+                listener.apply(List.of(new BookEvent.Rejected(symbol, owner, orderId, order, RejectReason.SYMBOL_PAUSED))));
+        }
+
         var side = order.side();
         var price = order.limit().price();
         var qty = order.limit().qty();
@@ -96,7 +105,7 @@ class Book {
         if (rested != null) {
             events.add(levelChanged(side, price));
         }
-        return new Submission(selfTrades, listener.apply(events));
+        return new Submission(null, selfTrades, listener.apply(events));
     }
 
     public synchronized Result cancel(String owner, long orderId) {
@@ -109,6 +118,20 @@ class Book {
         return new Result(true, listener.apply(List.of(
             new BookEvent.Canceled(symbol, owner, orderId, order.getRemaining(), CancelReason.REQUESTED),
             levelChanged(order.getSide(), order.getPrice()))));
+    }
+
+    // As one operation
+    public synchronized Cancellation cancelAll(String owner) {
+        record Place(Side side, long price) {}
+
+        var own = orders.values().stream().filter(o -> o.getOwner().equals(owner)).sorted(Comparator.comparingLong(BookOrder::getOrderId)).toList();
+        var events = new ArrayList<BookEvent>();
+        for (var order : own) {
+            remove(order);
+            events.add(new BookEvent.Canceled(symbol, owner, order.getOrderId(), order.getRemaining(), CancelReason.REQUESTED));
+        }
+        own.stream().map(o -> new Place(o.getSide(), o.getPrice())).distinct().forEach(p -> events.add(levelChanged(p.side(), p.price())));
+        return new Cancellation(own.stream().map(BookOrder::getOrderId).toList(), listener.apply(events));
     }
 
     public synchronized Result reduce(String owner, long orderId, long newQty) {
@@ -129,6 +152,14 @@ class Book {
     // Puts back an order that was on the book, without notifying it. In their original order, to keep the priority
     public synchronized void restore(BookEvent.Rested e) {
         add(new BookOrder(e.participant(), e.orderId(), e.side(), e.order().price(), e.order().qty()));
+    }
+
+    public synchronized boolean isPaused() {
+        return paused;
+    }
+
+    public synchronized void setPaused(boolean paused) {
+        this.paused = paused;
     }
 
     public String symbol() {

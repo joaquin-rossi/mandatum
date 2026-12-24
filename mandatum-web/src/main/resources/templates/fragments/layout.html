@@ -15,6 +15,7 @@
         <nav aria-label="Main">
             <a th:href="@{/}" th:classappend="${active == 'market'} ? 'active'" th:attrappend="aria-current=${active == 'market'} ? 'page'">Market</a>
             <a th:if="${user.trader}" th:href="@{/trading}" th:classappend="${active == 'trading'} ? 'active'" th:attrappend="aria-current=${active == 'trading'} ? 'page'">Trading</a>
+            <a th:if="${user.admin}" th:href="@{/admin/users}" th:classappend="${active == 'users'} ? 'active'" th:attrappend="aria-current=${active == 'users'} ? 'page'">Users</a>
         </nav>
         <!-- When the data is from. live.js keeps it up to date; without scripts there is a button -->
         <div th:if="${live}" class="as-of" data-live="as-of">

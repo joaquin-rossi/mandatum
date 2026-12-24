@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Users')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('users', false)}"></header>
+<main class="page">
+    <div class="page-title">
+        <h1>Users</h1>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel">
+        <h2>New user</h2>
+        <form th:action="@{/admin/users}" method="post" class="inline-form">
+            <label>Username
+                <input type="text" name="name" th:value="${name}" maxlength="32" pattern="[A-Za-z0-9._\-]+" title="Letters, digits, '.', '_' or '-'" autocomplete="off" autocapitalize="none" required>
+            </label>
+            <label>Password
+                <input type="password" name="password" autocomplete="new-password" required>
+            </label>
+            <label>Role
+                <select name="role"><option value="TRADER">Trader</option><option value="ADMIN">Admin</option></select>
+            </label>
+            <button type="submit">Create user</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <div class="panel-head list-head">
+            <h2>Users</h2>
+            <nav th:replace="~{fragments/layout :: pager(${pager}, 'users')}"></nav>
+        </div>
+        <table class="data">
+            <thead><tr><th>Username</th><th>Role</th></tr></thead>
+            <tbody>
+            <tr th:each="a : ${accounts}">
+                <td th:text="${a.name}">alice</td>
+                <td><th:block th:each="r, i : ${a.roles}" th:text="(${i.first} ? '' : ', ') + (${r == 'ADMIN'} ? 'Admin' : 'Trader')">Trader</th:block></td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

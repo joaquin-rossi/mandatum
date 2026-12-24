@@ -25,14 +25,15 @@ class CandleTable {
             low INTEGER NOT NULL,
             close INTEGER NOT NULL,
             qty INTEGER NOT NULL,
+            turnover INTEGER NOT NULL,
             trades INTEGER NOT NULL,
             last_trade_id INTEGER NOT NULL,
             PRIMARY KEY (symbol, minute)
         ) WITHOUT ROWID""";
     private static final String ADD = """
-        INSERT INTO candle VALUES (?1, ?2, ?3, ?3, ?3, ?3, ?4, 1, ?5)
+        INSERT INTO candle VALUES (?1, ?2, ?3, ?3, ?3, ?3, ?4, ?5, 1, ?6)
         ON CONFLICT DO UPDATE SET high = max(high, excluded.high), low = min(low, excluded.low), close = excluded.close,
-            qty = qty + excluded.qty, trades = trades + 1, last_trade_id = excluded.last_trade_id""";
+            qty = qty + excluded.qty, turnover = turnover + excluded.turnover, trades = trades + 1, last_trade_id = excluded.last_trade_id""";
 
     private final PreparedStatement add;
 
@@ -53,7 +54,8 @@ class CandleTable {
             add.setLong(2, entry.time().getEpochSecond() / INTERVAL.toSeconds());
             add.setLong(3, m.fill().price());
             add.setLong(4, m.fill().qty());
-            add.setLong(5, m.tradeId());
+            add.setLong(5, Candles.turnover(m.fill()));
+            add.setLong(6, m.tradeId());
             add.executeUpdate();
         }
     }
@@ -62,7 +64,7 @@ class CandleTable {
         var candles = new ArrayList<Candle>();
         while (rows.next()) {
             candles.add(new Candle(Instant.ofEpochSecond(rows.getLong("minute") * INTERVAL.toSeconds()), rows.getLong("open"), rows.getLong("high"),
-                rows.getLong("low"), rows.getLong("close"), rows.getLong("qty"), rows.getLong("trades"), rows.getLong("last_trade_id")));
+                rows.getLong("low"), rows.getLong("close"), rows.getLong("qty"), rows.getLong("turnover"), rows.getLong("trades"), rows.getLong("last_trade_id")));
         }
         return candles;
     }

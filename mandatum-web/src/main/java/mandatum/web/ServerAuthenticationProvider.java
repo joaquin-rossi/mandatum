@@ -5,7 +5,6 @@ import java.util.HashSet;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -33,11 +32,6 @@ public class ServerAuthenticationProvider implements AuthenticationProvider {
         }
 
         var user = new WebUser(token.name(), token.token(), token.expiresAt(), new HashSet<>(token.roles()));
-        if (!user.isTrader() && !user.isAdmin()) {
-            server.revoke(token.token());
-            throw new DisabledException("This account cannot use the web");
-        }
-
         var authorities = token.roles().stream().map(r -> new SimpleGrantedAuthority("ROLE_" + r)).toList();
         return UsernamePasswordAuthenticationToken.authenticated(user, null, authorities);
     }

@@ -24,6 +24,7 @@ import mandatum.web.client.MarketData;
 import mandatum.web.client.OpenOrder;
 import mandatum.web.client.Position;
 import mandatum.web.view.Format;
+import mandatum.web.view.OrderEstimate;
 import mandatum.web.view.Pager;
 import mandatum.web.view.PositionRow;
 
@@ -110,6 +111,23 @@ public class TradingController {
         return "redirect:" + safe(back);
     }
 
+    // Empty when the order would not be accepted
+    @GetMapping("/estimate")
+    String estimate(@AuthenticationPrincipal WebUser user, @RequestParam String symbol, @RequestParam String side,
+                    @RequestParam BigDecimal price, @RequestParam long qty, Model model) {
+        var book = market.book(symbol);
+        if (book.isPresent() && price.signum() > 0 && qty > 0) {
+            try {
+                var own = client.openOrders(user.getToken()).stream().filter(o -> o.symbol().equals(symbol)).toList();
+                model.addAttribute("estimate", OrderEstimate.of(book.get().depth(), own, side, units(price, book.get().decimals()), qty));
+                model.addAttribute("decimals", book.get().decimals());
+            } catch (MandatumClient.RequestFailedException e) {
+                // Sending the order tells why
+            }
+        }
+        return "fragments/estimate";
+    }
+
     private static long units(BigDecimal price, int decimals) {
         try {
             return price.movePointRight(decimals).longValueExact();
@@ -126,6 +144,19 @@ public class TradingController {
             redirect.addFlashAttribute("notice", new OrderNotice(false, "", orderId, " canceled"));
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("notice", new OrderNotice(true, "", orderId, " not canceled. " + e.getMessage()));
+        }
+        return "redirect:" + safe(back);
+    }
+
+    // symbol: only the orders in it
+    @PostMapping("/orders/cancel")
+    String cancelAll(@AuthenticationPrincipal WebUser user, @RequestParam(required = false) String symbol,
+                     @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+        try {
+            int canceled = client.cancelAll(user.getToken(), symbol);
+            redirect.addFlashAttribute("message", canceled == 1 ? "1 order canceled" : Format.number((long) canceled) + " orders canceled");
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("error", "Orders not canceled. " + e.getMessage());
         }
         return "redirect:" + safe(back);
     }
