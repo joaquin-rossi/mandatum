@@ -1,9 +1,13 @@
 package mandatum.internal;
 
+import mandatum.Currency;
+
 sealed interface ExchangeUpdate {
-    record SymbolCreated(String symbol, int decimals, boolean paused) implements ExchangeUpdate {}
+    record SymbolCreated(String symbol, int decimals, Currency currency, boolean paused) implements ExchangeUpdate {}
 
     record DecimalsChanged(String symbol, int decimals) implements ExchangeUpdate {}
+
+    record CurrencyChanged(String symbol, Currency currency) implements ExchangeUpdate {}
 
     record PausedChanged(String symbol, boolean paused) implements ExchangeUpdate {}
 

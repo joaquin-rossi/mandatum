@@ -1,21 +1,22 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head(${book.symbol})}"></head>
-<body th:with="decimals=${book.decimals}">
+<body th:with="decimals=${book.decimals},unit=${book.unit}">
 <header th:replace="~{fragments/layout :: header('market', true)}"></header>
 <main class="page">
     <div class="page-title">
         <h1><a th:href="@{/}" class="crumb">Market</a> / <span th:text="${book.symbol}">SPY</span></h1>
         <div class="last" data-live="last" th:data-topics="'symbol:' + ${book.symbol}" th:with="t=${book.lastTrade}">
-            <span class="muted">Last</span> <strong th:text="${@fmt.price(t?.price, decimals)}" th:classappend="${t} ? (${t.takerSide == 'BUY'} ? 'bid' : 'ask')">502</strong>
+            <span class="muted">Last</span> <strong th:text="${@fmt.money(unit, t?.price)}" th:classappend="${t} ? (${t.takerSide == 'BUY'} ? 'bid' : 'ask')">502</strong>
             <span th:if="${book.paused}" class="paused">Paused</span>
         </div>
         <div class="title-actions" data-live="actions" th:data-topics="'symbol:' + ${book.symbol}">
             <form th:if="${user.admin}" th:action="@{/admin/symbols/{s}/paused(s=${book.symbol})}" method="post">
                 <input type="hidden" name="paused" th:value="${!book.paused}">
+                <input type="hidden" name="back" th:value="@{/market/{s}(s=${book.symbol},range=${chart.range.label},chart=${style},group=${view.group})}">
                 <button type="submit" th:text="${book.paused} ? 'Resume' : 'Pause'">Pause</button>
             </form>
-            <button th:if="${user.trader}" type="button" class="primary" id="trade" aria-haspopup="dialog" th:disabled="${book.paused}">Trade</button>
+            <button th:if="${user.trader}" type="button" class="primary" id="trade" data-dialog="new-order" aria-haspopup="dialog">Trade</button>
         </div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
@@ -23,7 +24,7 @@
     <section class="panel" data-live="price" th:data-topics="'symbol:' + ${book.symbol}"
              th:with="interval=${chart.range.interval.toSeconds()}" th:data-timed="${interval < 60} ? ${interval} : 60">
         <div class="panel-head">
-            <h2>Price</h2>
+            <h2>Price <span class="count" th:text="${unit.currency}">USD</span></h2>
             <div class="groups chart-styles">
                 <a th:each="s : ${ {'line', 'candles'} }" data-swap th:href="@{/market/{s}(s=${book.symbol},range=${chart.range.label},chart=${s},group=${view.group})}" th:attrappend="aria-current=${s == style} ? 'true'" th:text="${s == 'line'} ? 'Line' : 'Candles'">Line</a>
             </div>
@@ -33,10 +34,10 @@
         </div>
         <dl class="stats">
             <div><dt>Change</dt><dd th:classappend="${chart.direction > 0} ? 'bid' : (${chart.direction < 0} ? 'ask')" th:text="${chart.empty} ? '–' : ${chart.changePercent}" th:title="${chart.change}">+0.80%</dd></div>
-            <div><dt>High</dt><dd th:text="${@fmt.price(chart.high, decimals)}">505</dd></div>
-            <div><dt>Low</dt><dd th:text="${@fmt.price(chart.low, decimals)}">484</dd></div>
+            <div><dt>High</dt><dd th:text="${@fmt.money(unit, chart.high)}">505</dd></div>
+            <div><dt>Low</dt><dd th:text="${@fmt.money(unit, chart.low)}">484</dd></div>
             <div><dt>Volume</dt><dd th:text="${@fmt.number(chart.volume)}">1,000</dd></div>
-            <div><dt>Turnover</dt><dd th:text="${@fmt.average(chart.turnover, decimals)}">500,000</dd></div>
+            <div><dt>Turnover</dt><dd th:text="${@fmt.money(unit, chart.turnover)}">500,000</dd></div>
         </dl>
         <div class="price-chart" th:style="'--gutter:' + ${chart.gutter}">
             <div th:if="${chart.empty}" class="chart-empty empty" th:text="'No trades in the last ' + ${chart.range.text}">No trades in the last 24 hours</div>
@@ -69,13 +70,13 @@
                         <dl class="chart-tip">
                             <dt class="chart-tip-title"><time th:data-show="${interval < 60} ? 'second' : 'day minute'" th:datetime="${p.start}" th:text="${@fmt.minute(p.start)}">16:45</time></dt>
                             <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
-                            <dt>Turnover</dt><dd th:text="${@fmt.price(p.turnover, decimals)}"></dd>
+                            <dt>Turnover</dt><dd th:text="${@fmt.money(unit, p.turnover)}"></dd>
                             <th:block th:if="${chart.candles}">
-                                <dt>Open</dt><dd th:text="${@fmt.price(p.open, decimals)}"></dd>
-                                <dt>High</dt><dd th:text="${@fmt.price(p.high, decimals)}"></dd>
-                                <dt>Low</dt><dd th:text="${@fmt.price(p.low, decimals)}"></dd>
+                                <dt>Open</dt><dd th:text="${@fmt.money(unit, p.open)}"></dd>
+                                <dt>High</dt><dd th:text="${@fmt.money(unit, p.high)}"></dd>
+                                <dt>Low</dt><dd th:text="${@fmt.money(unit, p.low)}"></dd>
                             </th:block>
-                            <dt>Last</dt><dd th:text="${@fmt.price(p.price, decimals)}"></dd>
+                            <dt>Last</dt><dd th:text="${@fmt.money(unit, p.price)}"></dd>
                             <dt>Trades</dt><dd th:text="${@fmt.number(p.trades)}"></dd>
                         </dl>
                     </div>
@@ -146,7 +147,7 @@
                                  th:data-key="${p.side} + ${p.price}" th:style="'left:' + ${p.left} + '%;width:' + ${p.width} + '%;--depth:' + ${p.height} + '%'">
                                 <dl class="depth-tip chart-tip">
                                     <dt>Qty</dt><dd th:text="${@fmt.number(p.qty)}"></dd>
-                                    <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.price(p.price, decimals)}"></dd>
+                                    <dt>Price</dt><dd th:class="${p.side}" th:text="${@fmt.money(unit, p.price)}"></dd>
                                     <dt>Total</dt><dd th:text="${@fmt.number(p.total)}"></dd>
                                 </dl>
                             </div>
@@ -161,19 +162,19 @@
     </div>
 
     <!-- Beside the prices, to see them while writing the order. Open from the start if it was not accepted -->
-    <dialog th:if="${user.trader}" class="order-dialog" aria-labelledby="order-title" th:data-open="${orderError != null}">
-        <form th:action="@{/trading/orders}" method="post" class="order-form">
-            <div class="order-title">
+    <dialog th:if="${user.trader}" id="new-order" class="dialog order-dialog" aria-labelledby="order-title" th:data-open="${orderError != null}">
+        <form th:action="@{/trading/orders}" method="post" class="dialog-form">
+            <div class="dialog-title">
                 <h2 id="order-title" th:text="'New order · ' + ${book.symbol}">New order · SPY</h2>
-                <button type="button" class="link" id="close-order">Close</button>
+                <button type="button" class="link" data-close>Close</button>
             </div>
             <input type="hidden" name="symbol" th:value="${book.symbol}">
             <div data-live="quote" th:data-topics="'symbol:' + ${book.symbol}" th:with="s=${book.summary}">
                 <input type="hidden" name="back" th:value="@{/market/{s}(s=${book.symbol},range=${chart.range.label},chart=${style},group=${view.group})}">
                 <div class="quote">
-                    <span>Bid <button type="button" class="link bid" title="Use this price" th:disabled="${s.bestBid == null}" th:with="price=${@fmt.input(s.bestBid?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.price(s.bestBid?.price, decimals)}">498</button></span>
-                    <span>Ask <button type="button" class="link ask" title="Use this price" th:disabled="${s.bestAsk == null}" th:with="price=${@fmt.input(s.bestAsk?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.price(s.bestAsk?.price, decimals)}">502</button></span>
-                    <span>Last <button type="button" class="link" title="Use this price" th:disabled="${s.lastTrade == null}" th:with="price=${@fmt.input(s.lastTrade?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.price(s.lastTrade?.price, decimals)}">500</button></span>
+                    <span>Bid <button type="button" class="link bid" title="Use this price" th:disabled="${s.bestBid == null}" th:with="price=${@fmt.input(s.bestBid?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.money(unit, s.bestBid?.price)}">498</button></span>
+                    <span>Ask <button type="button" class="link ask" title="Use this price" th:disabled="${s.bestAsk == null}" th:with="price=${@fmt.input(s.bestAsk?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.money(unit, s.bestAsk?.price)}">502</button></span>
+                    <span>Last <button type="button" class="link" title="Use this price" th:disabled="${s.lastTrade == null}" th:with="price=${@fmt.input(s.lastTrade?.price, decimals)}" th:data-price="${price}" th:text="${@fmt.money(unit, s.lastTrade?.price)}">500</button></span>
                 </div>
             </div>
             <fieldset class="side">
@@ -185,7 +186,7 @@
                 <label>Quantity
                     <input type="number" name="qty" th:value="${order.qty}" min="1" step="1" required autofocus>
                 </label>
-                <label>Price
+                <label><span th:text="'Price (' + ${unit.sign} + ')'">Price ($)</span>
                     <input type="number" name="price" th:with="step=${@fmt.input(1, decimals)}" th:value="${order.price}" th:min="${step}" th:step="${step}" th:required="${order.canMake}">
                 </label>
             </div>
@@ -211,17 +212,21 @@
                         <option value="below" th:selected="${order.trigger == 'below'}">At or below</option>
                     </select>
                 </label>
-                <label>Trigger price
+                <label><span th:text="'Trigger price (' + ${unit.sign} + ')'">Trigger price ($)</span>
                     <input type="number" name="triggerPrice" th:with="step=${@fmt.input(1, decimals)}" th:value="${order.triggerPrice}" th:min="${step}" th:step="${step}" required>
                 </label>
             </div>
             <!-- What the order would do with the book as it is; order.js keeps it up to date -->
             <div id="estimate" aria-live="polite" th:data-url="@{/trading/estimate}"><dl th:replace="~{fragments/estimate :: dl}"></dl></div>
             <p th:if="${orderError}" class="ask" role="alert" th:text="${orderError}">The exchange is not available</p>
-            <button type="submit" class="primary">Submit order</button>
+            <div class="submit">
+                <button type="submit" class="primary">Submit order</button>
+                <button type="submit" id="override" hidden>Submit anyway</button>
+            </div>
         </form>
     </dialog>
 </main>
+<script th:if="${user.trader}" th:src="@{/js/dialog.js}"></script>
 <script th:if="${user.trader}" th:src="@{/js/order.js}"></script>
 </body>
 </html>

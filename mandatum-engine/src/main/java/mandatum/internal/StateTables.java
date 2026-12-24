@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import mandatum.CancelReason;
+import mandatum.Currency;
 import mandatum.Order;
 import mandatum.Side;
 
@@ -22,6 +23,8 @@ class StateTables {
             name TEXT NOT NULL UNIQUE,
             decimals INTEGER NOT NULL DEFAULT 0,
             paused INTEGER NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL,
+            currency_sign TEXT NOT NULL,
             last_price INTEGER
         )""",
         // Those on the book, and those waiting for their trigger. position: when it got there, which gives its priority
@@ -56,6 +59,7 @@ class StateTables {
 
     private final PreparedStatement addSymbol;
     private final PreparedStatement updateDecimals;
+    private final PreparedStatement updateCurrency;
     private final PreparedStatement updatePaused;
     private final PreparedStatement addOrder;
     private final PreparedStatement updateOrder;
@@ -69,8 +73,9 @@ class StateTables {
     private long nextTradeId;
 
     StateTables(Connection connection) throws SQLException {
-        addSymbol = connection.prepareStatement("INSERT INTO symbol (name, decimals) VALUES (?, ?)");
+        addSymbol = connection.prepareStatement("INSERT INTO symbol (name, decimals, currency, currency_sign) VALUES (?, ?, ?, ?)");
         updateDecimals = connection.prepareStatement("UPDATE symbol SET decimals = ? WHERE name = ?");
+        updateCurrency = connection.prepareStatement("UPDATE symbol SET currency = ?, currency_sign = ? WHERE name = ?");
         updatePaused = connection.prepareStatement("UPDATE symbol SET paused = ? WHERE name = ?");
         addOrder = connection.prepareStatement("INSERT INTO open_order (order_id, symbol, participant, side, price, remaining, can_take, can_make, min_fill, expires_at, trigger_above, trigger_below) "
             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
@@ -99,12 +104,20 @@ class StateTables {
             case ExchangeUpdate.SymbolCreated s -> {
                 addSymbol.setString(1, s.symbol());
                 addSymbol.setInt(2, s.decimals());
+                addSymbol.setString(3, s.currency().code());
+                addSymbol.setString(4, s.currency().sign());
                 updateOne(addSymbol);
             }
             case ExchangeUpdate.DecimalsChanged s -> {
                 updateDecimals.setInt(1, s.decimals());
                 updateDecimals.setString(2, s.symbol());
                 updateOne(updateDecimals);
+            }
+            case ExchangeUpdate.CurrencyChanged s -> {
+                updateCurrency.setString(1, s.currency().code());
+                updateCurrency.setString(2, s.currency().sign());
+                updateCurrency.setString(3, s.symbol());
+                updateOne(updateCurrency);
             }
             case ExchangeUpdate.PausedChanged s -> {
                 updatePaused.setBoolean(1, s.paused());
@@ -223,7 +236,8 @@ class StateTables {
         try (var statement = connection.createStatement()) {
             try (var row = statement.executeQuery("SELECT * FROM symbol ORDER BY position")) {
                 while (row.next()) {
-                    symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals"), row.getBoolean("paused")));
+                    symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals"),
+                        new Currency(row.getString("currency"), row.getString("currency_sign")), row.getBoolean("paused")));
                     lastPrices.put(row.getString("name"), HistoryTables.nullable(row, "last_price"));
                 }
             }

@@ -25,6 +25,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 import mandatum.web.WebProperties;
+import mandatum.web.view.Unit;
 
 import lombok.RequiredArgsConstructor;
 
@@ -44,6 +45,7 @@ public class MarketData {
     // Streams not connected; until one connects, what it brings is missing or old
     private final Set<String> down = ConcurrentHashMap.newKeySet();
     private final List<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
+    private final List<Runnable> symbolsListeners = new CopyOnWriteArrayList<>();
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
@@ -54,9 +56,19 @@ public class MarketData {
             var symbol = event.get("symbol").asString();
             var book = follow(symbol);
             if (event.has("decimals")) book.decimals = event.get("decimals").asInt();
+            if (event.has("currency")) {
+                book.currency = event.get("currency").get("code").asString();
+                book.currencySign = event.get("currency").get("sign").asString();
+            }
             if (event.has("paused")) book.paused = event.get("paused").asBoolean();
             changed(symbol);
+            symbolsListeners.forEach(Runnable::run);
         });
+    }
+
+    // Called when there is a new symbol, or one is paused or resumed
+    public void onSymbolsChange(Runnable listener) {
+        symbolsListeners.add(listener);
     }
 
     // Called with the symbol that changed, or null when what changed is the availability, which all pages show
@@ -134,6 +146,7 @@ public class MarketData {
         private Trade lastTrade;
         // How many of the last digits of the prices are written after the point
         private volatile int decimals;
+        private volatile String currency = "", currencySign = "";
         private volatile boolean paused;
 
         SymbolBook(String symbol) {
@@ -143,6 +156,10 @@ public class MarketData {
 
         public String symbol() {
             return symbol;
+        }
+
+        public Unit unit() {
+            return new Unit(decimals, currency, currencySign);
         }
 
         public int decimals() {

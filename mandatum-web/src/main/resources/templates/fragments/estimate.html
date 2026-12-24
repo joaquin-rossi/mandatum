@@ -1,5 +1,5 @@
-<dl xmlns:th="http://www.thymeleaf.org" class="estimate" th:with="e=${estimate},accepted=${e != null and e.refusal == null}">
-    <div><dt>Trades now</dt><dd th:if="${e?.refusal}" class="ask" th:text="${e.refusal}">Rejected: it would trade now</dd><dd th:unless="${e?.refusal}" th:text="${e?.average} ? ${@fmt.number(e.traded)} + ' @ ' + ${@fmt.average(e.average, decimals)} + (${e.several} ? ' average' : '') : '–'">300 @ 100.25 average</dd></div>
-    <div><dt>Rest</dt><dd th:text="${accepted and e.rest > 0} ? ${@fmt.number(e.rest)} + (${e.waiting} ? ' waiting' : (${e.order.canMake} ? ' @ ' + ${@fmt.price(e.order.price, decimals)} + ' on the book' : ' canceled')) : '–'">100 @ 100.30 on the book</dd></div>
-    <div><dt>Estimated total</dt><dd th:text="${accepted and e.total != null} ? ${@fmt.average(e.total, decimals)} : '–'">40,105.00</dd></div>
+<dl xmlns:th="http://www.thymeleaf.org" class="estimate" th:data-blocked="${blocked}" th:with="e=${estimate},accepted=${e != null and e.refusal == null}">
+    <div><dt>Trades now</dt><dd th:if="${e?.refusal}" class="ask" th:text="${e.refusal}">Rejected: it would trade now</dd><dd th:unless="${e?.refusal}" th:text="${e?.average} ? ${@fmt.number(e.traded)} + ' @ ' + ${@fmt.money(unit, e.average)} + (${e.several} ? ' average' : '') : '–'">300 @ 100.25 average</dd></div>
+    <div><dt>Rest</dt><dd th:text="${accepted and e.rest > 0} ? ${@fmt.number(e.rest)} + (${e.waiting} ? ' waiting' : (${e.order.canMake} ? ' @ ' + ${@fmt.money(unit, e.order.price)} + ' on the book' : ' canceled')) : '–'">100 @ 100.30 on the book</dd></div>
+    <div><dt>Estimated total</dt><dd th:text="${accepted and e.total != null} ? ${@fmt.money(unit, e.total)} : '–'">40,105.00</dd></div>
 </dl>

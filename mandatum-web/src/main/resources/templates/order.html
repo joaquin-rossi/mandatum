@@ -35,11 +35,11 @@
             <div><dt>Symbol</dt><dd><a th:href="@{/market/{s}(s=${details.symbol})}" th:text="${details.symbol}"></a></dd></div>
             <div><dt>Side</dt><dd th:text="${@fmt.side(details.order.side)}" th:classappend="${details.order.side == 'BUY'} ? 'bid' : 'ask'"></dd></div>
             <div><dt>Quantity</dt><dd th:text="${@fmt.number(details.qty)}"></dd></div>
-            <div><dt>Price</dt><dd th:text="${details.price} ? ${@fmt.price(details.symbol, details.price)} : 'Any'"></dd></div>
+            <div><dt>Price</dt><dd th:text="${details.price} ? ${@fmt.money(details.symbol, details.price)} : 'Any'"></dd></div>
             <div th:if="${details.open or details.status != 'CANCELED'}"><dt>Remaining</dt><dd th:text="${@fmt.number(details.remaining)}"></dd></div>
             <div th:unless="${details.open or details.status != 'CANCELED'}"><dt>Canceled</dt><dd th:text="${@fmt.number(details.canceled)}"></dd></div>
-            <div><dt>Average price</dt><dd th:text="${details.averagePrice != null} ? ${@fmt.average(details.symbol, details.averagePrice)} : '–'"></dd></div>
-            <div><dt>Waits for a trade</dt><dd th:text="${details.order.trigger} ? 'At ' + ${details.order.trigger.describe(@fmt.decimals(details.symbol))} : 'No'"></dd></div>
+            <div><dt>Average price</dt><dd th:text="${details.averagePrice != null} ? ${@fmt.money(details.symbol, details.averagePrice)} : '–'"></dd></div>
+            <div><dt>Waits for a trade</dt><dd th:text="${details.order.trigger} ? 'At ' + ${details.order.trigger.describe(@fmt.unit(details.symbol))} : 'No'"></dd></div>
             <div><dt>Trades on entry</dt><dd th:text="${!details.order.canTake} ? 'No' : (${details.order.minFill > 0} ? 'At least ' + ${@fmt.number(details.order.minFill)} : 'Yes')"></dd></div>
             <div><dt>Stays on the book</dt><dd th:text="${details.order.canMake} ? 'Yes' : 'No'"></dd></div>
             <div><dt>Expires</dt><dd><th:block th:if="${details.order.expiresAt}"><time th:replace="~{fragments/layout :: local-time(${details.order.expiresAt})}"></time></th:block><th:block th:unless="${details.order.expiresAt}">Never</th:block></dd></div>
@@ -58,7 +58,7 @@
             <tr th:each="e : ${history.items}">
                 <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
                 <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
-                <td><span th:text="${e.text(@fmt.decimals(details.symbol))}"></span><th:block th:if="${e.tradeId != null}"> · <a
+                <td><span th:text="${e.text(@fmt.unit(details.symbol))}"></span><th:block th:if="${e.tradeId != null}"> · <a
                     th:href="@{/market/{s}/trades/{id}(s=${details.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
             </tr>
             </tbody>

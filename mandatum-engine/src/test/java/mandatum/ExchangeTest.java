@@ -157,7 +157,7 @@ class ExchangeTest {
         exchange.subscribe(events::add);
         exchange.admin().createSymbol("QQQ", 2);
 
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.SymbolCreated("QQQ", 2, false)), events);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.SymbolCreated("QQQ", 2, Currency.USD, false)), events);
     }
 
     @Test
@@ -165,15 +165,31 @@ class ExchangeTest {
         var events = new ArrayList<ExchangeEvent>();
         exchange.subscribe(events::add);
         exchange.admin().setDecimals("SPY", 2);
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.DecimalsChanged("SPY", 2)), events);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.DecimalsChanged("SPY", 2)), events);
 
         events.clear();
         exchange.subscribe(events::add);
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, false)), events);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, Currency.USD, false)), events);
 
         assertThrows(UnknownSymbolException.class, () -> exchange.admin().setDecimals("XXX", 2));
         assertThrows(IllegalArgumentException.class, () -> exchange.admin().setDecimals("SPY", -1));
         assertThrows(IllegalArgumentException.class, () -> exchange.admin().createSymbol("QQQ", 9));
+    }
+
+    @Test
+    void aSymbolHasACurrency() {
+        var events = new ArrayList<ExchangeEvent>();
+        var euro = new Currency("EUR", "€");
+        exchange.admin().createSymbol("SAP", 2, euro);
+        exchange.subscribe(events::add);
+        exchange.admin().setCurrency("SPY", euro);
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.SymbolCreated("SAP", 2, euro, false),
+            new ExchangeEvent.CurrencyChanged("SPY", euro)), events);
+
+        assertThrows(UnknownSymbolException.class, () -> exchange.admin().setCurrency("XXX", euro));
+        assertThrows(IllegalArgumentException.class, () -> new Currency("eur", "€"));
+        assertThrows(IllegalArgumentException.class, () -> new Currency("EUR", ""));
+        assertThrows(IllegalArgumentException.class, () -> new Currency("EUR", null));
     }
 
     @Test
@@ -195,7 +211,7 @@ class ExchangeTest {
         assertEquals(null, bob.submit("SPY", order(BUY, 100, 2)).rejection());
         assertEquals(List.of(), exchange.history().openOrders("alice"));
 
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.PausedChanged("SPY", true),
+        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.PausedChanged("SPY", true),
             new ExchangeEvent.PausedChanged("SPY", false)), changes);
         assertThrows(UnknownSymbolException.class, () -> exchange.admin().setPaused("XXX", true));
     }

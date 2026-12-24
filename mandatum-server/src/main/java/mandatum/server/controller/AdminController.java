@@ -28,6 +28,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import jakarta.servlet.http.HttpServletResponse;
 
+import mandatum.Currency;
 import mandatum.ExchangeAdmin;
 import mandatum.ExchangeHistory;
 import mandatum.server.Users;
@@ -40,7 +41,7 @@ import lombok.RequiredArgsConstructor;
 @Tag(name = "Admin")
 public class AdminController {
     // What is null does not change
-    public record ChangeRequest(Integer decimals, Boolean paused) {}
+    public record ChangeRequest(Integer decimals, Currency currency, Boolean paused) {}
     public record UserRequest(String name, String password, List<Users.Role> roles) {}
 
     private final ExchangeAdmin admin;
@@ -49,14 +50,17 @@ public class AdminController {
 
     @PostMapping("/symbols/{symbol}")
     @ResponseStatus(HttpStatus.CREATED)
-    public void createSymbol(@PathVariable String symbol, @RequestParam(defaultValue = "0") int decimals) {
-        admin.createSymbol(symbol, decimals);
+    @Operation(summary = "Create a symbol", description = "currency and sign are what its prices are in, e.g. EUR and €. Both or none, which means USD and $")
+    public void createSymbol(@PathVariable String symbol, @RequestParam(defaultValue = "0") int decimals,
+                             @RequestParam(required = false) String currency, @RequestParam(required = false) String sign) {
+        admin.createSymbol(symbol, decimals, currency == null && sign == null ? Currency.USD : new Currency(currency, sign));
     }
 
     @PatchMapping("/symbols/{symbol}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changeSymbol(@PathVariable String symbol, @RequestBody ChangeRequest request) {
         if (request.decimals() != null) admin.setDecimals(symbol, request.decimals());
+        if (request.currency() != null) admin.setCurrency(symbol, request.currency());
         if (request.paused() != null) admin.setPaused(symbol, request.paused());
     }
 

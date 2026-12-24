@@ -10,6 +10,18 @@ import tools.jackson.databind.JsonNode;
 
 // order: as it was sent; price: the current one, null for any; averagePrice is null until the order trades
 public record OrderInfo(long orderId, NewOrder order, String status, long filled, long remaining, long canceled, Long price, BigDecimal averagePrice, List<TraderEventLine> events) {
+    // What came of it so far
+    public record Outcome(long filled, long canceled, boolean waiting) {
+        // Without a trigger it is known from what traded when it entered
+        public static Outcome of(NewOrder order, long filled) {
+            return new Outcome(filled, order.canMake() ? 0 : order.qty() - filled, false);
+        }
+    }
+
+    public Outcome outcome() {
+        return new Outcome(filled, canceled, status.equals("WAITING"));
+    }
+
     static OrderInfo of(JsonNode o) {
         var changes = new ArrayList<JsonNode>();
         var value = BigDecimal.ZERO;

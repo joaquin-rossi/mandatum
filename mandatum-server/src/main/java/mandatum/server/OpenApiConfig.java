@@ -16,7 +16,7 @@ public class OpenApiConfig {
     OpenAPI openApi() {
         return new OpenAPI()
             .info(new Info().title("Mandatum").version("1").description("""
-                Prices and quantities are whole numbers. The decimals of a symbol tell how many of the last digits of its prices go after the point.
+                Prices and quantities are whole numbers. The decimals of a symbol tell how many of the last digits of its prices go after the point, and its currency what they are in.
                 Errors are problem details (RFC 9457)."""))
             .components(new Components()
                 .addSecuritySchemes("basic", new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("basic").description("To get a token"))

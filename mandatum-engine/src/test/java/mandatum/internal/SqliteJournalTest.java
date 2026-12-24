@@ -34,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import mandatum.CancelReason;
+import mandatum.Currency;
 import mandatum.Candle;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
@@ -190,14 +191,18 @@ class SqliteJournalTest {
     }
 
     @Test
-    void symbolsKeepTheirDecimals() {
+    void symbolsKeepTheirDecimalsAndCurrency() {
         try (var exchange = Exchange.open(file)) {
             exchange.admin().createSymbol("SPY", 2);
             exchange.admin().createSymbol("QQQ");
             exchange.admin().setDecimals("QQQ", 4);
+            exchange.admin().createSymbol("SAP", 2, new Currency("EUR", "€"));
+            exchange.admin().createSymbol("SONY");
+            exchange.admin().setCurrency("SONY", new Currency("JPY", "¥"));
         }
         try (var exchange = Exchange.open(file)) {
-            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, false), new ExchangeEvent.SymbolCreated("QQQ", 4, false)), symbols(exchange));
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, Currency.USD, false), new ExchangeEvent.SymbolCreated("QQQ", 4, Currency.USD, false),
+                new ExchangeEvent.SymbolCreated("SAP", 2, new Currency("EUR", "€"), false), new ExchangeEvent.SymbolCreated("SONY", 0, new Currency("JPY", "¥"), false)), symbols(exchange));
         }
     }
 
@@ -208,7 +213,7 @@ class SqliteJournalTest {
             exchange.admin().setPaused("QQQ", true);
         }
         try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
-            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false), new ExchangeEvent.SymbolCreated("QQQ", 0, true)), symbols(exchange));
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.SymbolCreated("QQQ", 0, Currency.USD, true)), symbols(exchange));
             assertEquals(RejectReason.SYMBOL_PAUSED, alice.submit("QQQ", order(BUY, 1, 1)).rejection());
             exchange.admin().setPaused("QQQ", false);
         }
@@ -533,7 +538,8 @@ class SqliteJournalTest {
             }
             contents = contents(exchange);
         }
-        execute(file, "ALTER TABLE symbol DROP COLUMN last_price", "ALTER TABLE open_order DROP COLUMN can_take", "ALTER TABLE open_order DROP COLUMN can_make",
+        execute(file, "ALTER TABLE symbol DROP COLUMN currency", "ALTER TABLE symbol DROP COLUMN currency_sign",
+            "ALTER TABLE symbol DROP COLUMN last_price", "ALTER TABLE open_order DROP COLUMN can_take", "ALTER TABLE open_order DROP COLUMN can_make",
             "ALTER TABLE open_order DROP COLUMN min_fill", "ALTER TABLE open_order DROP COLUMN trigger_above", "ALTER TABLE open_order DROP COLUMN trigger_below",
             "PRAGMA user_version = 7");
         execute(historyOf("2026-03-01"), "ALTER TABLE \"order\" DROP COLUMN trigger_above", "ALTER TABLE \"order\" DROP COLUMN trigger_below",
@@ -552,6 +558,22 @@ class SqliteJournalTest {
             // Fires at once: the last price is known
             carol.submit("SPY", new Order(BUY, 5, 1L, true, true, 0, null, new Trigger(1L, null)));
             assertEquals(1, books(exchange).get("SPY").stream().filter(o -> o.participant().equals("carol")).count());
+        }
+    }
+
+    @Test
+    void upgradesFromTheVersionWithoutCurrencies() throws Exception {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            exchange.admin().createSymbol("SPY", 2);
+            alice.submit("SPY", order(SELL, 100, 1));
+        }
+        execute(file, "ALTER TABLE symbol DROP COLUMN currency", "ALTER TABLE symbol DROP COLUMN currency_sign", "PRAGMA user_version = 8");
+
+        for (int i = 0; i < 2; i++) {
+            try (var exchange = open()) {
+                assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, Currency.USD, false)), symbols(exchange));
+                assertEquals(1, books(exchange).get("SPY").size());
+            }
         }
     }
 
@@ -605,9 +627,9 @@ class SqliteJournalTest {
         List<Object> contents;
         try (var exchange = open()) {
             assertEquals(List.of(
-                new ExchangeEvent.SymbolCreated("SPY", version > 4 ? 2 : 0, false),
-                new ExchangeEvent.SymbolCreated("QQQ", 0, false),
-                new ExchangeEvent.SymbolCreated("IWM", version > 4 ? 4 : 0, version > 5)), symbols(exchange));
+                new ExchangeEvent.SymbolCreated("SPY", version > 4 ? 2 : 0, Currency.USD, false),
+                new ExchangeEvent.SymbolCreated("QQQ", 0, Currency.USD, false),
+                new ExchangeEvent.SymbolCreated("IWM", version > 4 ? 4 : 0, Currency.USD, version > 5)), symbols(exchange));
             assertEquals(47, books(exchange).values().stream().mapToInt(List::size).sum());
             assertEquals(List.of(new Position("IWM", -54), new Position("QQQ", -4), new Position("SPY", 35)), exchange.history().positions("alice"));
             assertEquals(List.of(new Position("IWM", 68), new Position("QQQ", 19), new Position("SPY", -63)), exchange.history().positions("bob"));
@@ -620,7 +642,7 @@ class SqliteJournalTest {
             assertEquals(trades.stream().mapToLong(t -> t.fill().price() * t.fill().qty()).sum(), candles.stream().mapToLong(Candle::turnover).sum());
             contents = contents(exchange);
         }
-        assertEquals(8, query(file, "PRAGMA user_version"));
+        assertEquals(9, query(file, "PRAGMA user_version"));
         assertEquals(List.of("2026-12-23.db", "2026-12-24.db"), historyFiles());
         assertFalse(Files.exists(dir.resolve("history.upgrading")));
         assertEquals(contents, contentsAfterReopening());

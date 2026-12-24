@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Admin')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('admin', true)}"></header>
+<main class="page">
+    <div class="page-title">
+        <h1>Admin</h1>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <div class="columns">
+        <section class="panel" data-live="symbols" data-topics="symbols">
+            <div class="panel-head list-head">
+                <h2>Symbols</h2>
+                <button type="button" data-dialog="new-symbol" aria-haspopup="dialog">Create symbol</button>
+                <nav th:replace="~{fragments/layout :: pager(${symbolsPager}, 'symbols')}"></nav>
+            </div>
+            <table class="data">
+                <colgroup><col><col style="width: 88px"><col class="wide" style="width: 72px"><col style="width: 92px"></colgroup>
+                <thead><tr><th>Symbol</th><th>Currency</th><th class="num wide">Decimals</th><th aria-label="Actions"></th></tr></thead>
+                <tbody>
+                <tr th:each="s : ${symbols}" th:data-key="${s.symbol}">
+                    <td><a th:href="@{/market/{s}(s=${s.symbol})}" th:text="${s.symbol}">SPY</a> <span th:if="${s.paused}" class="paused">Paused</span></td>
+                    <td th:text="${s.unit.describe()}">USD ($)</td>
+                    <td class="num wide" th:text="${s.decimals}">2</td>
+                    <td class="actions">
+                        <form th:action="@{/admin/symbols/{s}/paused(s=${s.symbol})}" method="post">
+                            <input type="hidden" name="paused" th:value="${!s.paused}">
+                            <input type="hidden" name="back" th:value="${url}">
+                            <button type="submit" th:with="action=${s.paused} ? 'Resume' : 'Pause'" th:text="${action}" th:aria-label="${action} + ' ' + ${s.symbol}">Pause</button>
+                        </form>
+                    </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(symbols)}"><td colspan="4" class="empty">No symbols</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="panel" data-live="users">
+            <div class="panel-head list-head">
+                <h2>Users</h2>
+                <button type="button" data-dialog="new-user" aria-haspopup="dialog">Create user</button>
+                <nav th:replace="~{fragments/layout :: pager(${usersPager}, 'users')}"></nav>
+            </div>
+            <table class="data">
+                <thead><tr><th>Username</th><th>Role</th></tr></thead>
+                <tbody>
+                <tr th:each="a : ${users}" th:data-key="${a.name}">
+                    <td th:text="${a.name}" th:title="${a.name}">alice</td>
+                    <td><th:block th:each="r, i : ${a.roles}" th:text="(${i.first} ? '' : ', ') + (${r == 'ADMIN'} ? 'Admin' : 'Trader')">Trader</th:block></td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(users)}"><td colspan="2" class="empty">Not available</td></tr>
+                </tbody>
+            </table>
+        </section>
+    </div>
+
+    <!-- Open from the start if it was not created -->
+    <dialog id="new-symbol" class="dialog" aria-labelledby="symbol-title" th:data-open="${symbolError != null}">
+        <form th:action="@{/admin/symbols}" method="post" class="dialog-form">
+            <div class="dialog-title">
+                <h2 id="symbol-title">New symbol</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <div class="pair">
+                <label>Symbol
+                    <input type="text" name="symbol" th:value="${symbolName}" maxlength="16" pattern="[A-Za-z0-9._\-]+" title="Letters, digits, '.', '_' or '-'" autocomplete="off" autocapitalize="characters" required autofocus>
+                </label>
+                <label>Decimals
+                    <input type="number" name="decimals" th:value="${decimals} ?: 2" min="0" max="8" step="1" required>
+                </label>
+                <label>Currency
+                    <input type="text" name="currency" th:value="${currency} ?: 'USD'" maxlength="10" pattern="[A-Za-z0-9]+" title="Letters or digits, e.g. USD" autocomplete="off" autocapitalize="characters" required>
+                </label>
+                <label>Currency sign
+                    <input type="text" name="sign" th:value="${sign} ?: '$'" maxlength="5" autocomplete="off" autocapitalize="none" required>
+                </label>
+            </div>
+            <p th:if="${symbolError}" class="ask" role="alert" th:text="${symbolError}">The symbol already exists</p>
+            <button type="submit" class="primary">Create symbol</button>
+        </form>
+    </dialog>
+    <dialog id="new-user" class="dialog" aria-labelledby="user-title" th:data-open="${userError != null}">
+        <form th:action="@{/admin/users}" method="post" class="dialog-form">
+            <div class="dialog-title">
+                <h2 id="user-title">New user</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <label>Username
+                <input type="text" name="name" th:value="${userName}" maxlength="32" pattern="[A-Za-z0-9._\-]+" title="Letters, digits, '.', '_' or '-'" autocomplete="off" autocapitalize="none" required autofocus>
+            </label>
+            <label>Password
+                <input type="password" name="password" autocomplete="new-password" required>
+            </label>
+            <label>Role
+                <select name="role"><option value="TRADER">Trader</option><option value="ADMIN" th:selected="${role == 'ADMIN'}">Admin</option></select>
+            </label>
+            <p th:if="${userError}" class="ask" role="alert" th:text="${userError}">The user already exists</p>
+            <button type="submit" class="primary">Create user</button>
+        </form>
+    </dialog>
+</main>
+<script th:src="@{/js/dialog.js}"></script>
+</body>
+</html>

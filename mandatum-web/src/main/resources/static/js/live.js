@@ -4,10 +4,16 @@
 (() => {
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     localizeTimes(document);
-    if (!document.querySelector('[data-live]')) return;
+    const live = document.querySelector('[data-live]');
+    // Of the trader, if there is one
+    const notices = document.querySelector('[data-notices]');
+    if (!live && !notices) return;
 
     const url = new URL('../live', document.currentScript.src);
-    url.searchParams.set('topics', [...new Set([...document.querySelectorAll('[data-topics]')].map(e => e.dataset.topics))].join(','));
+    url.searchParams.set('topics', [...new Set([...document.querySelectorAll('[data-topics]')].map(e => e.dataset.topics)), ...(notices ? ['notices'] : [])].join(','));
+    // The last event of the trader that this tab knows about, for the next page to tell what happens in between
+    const lastEvent = `last-event:${notices?.dataset.notices}`;
+    const held = new Map();
     let source;
     let connected = false;
     let leaving = false;
@@ -41,7 +47,10 @@
         leaving = false;
         if (e.persisted) connect();
     });
-    document.addEventListener('visibilitychange', () => { if (pending) update(); });
+    document.addEventListener('visibilitychange', () => {
+        if (pending) update();
+        tell();
+    });
 
     async function refresh() {
         const response = await fetch(location.href, { signal: AbortSignal.timeout(5000) });
@@ -121,7 +130,14 @@
     }
 
     function connect() {
+        if (notices && sessionStorage[lastEvent]) url.searchParams.set('after', sessionStorage[lastEvent]);
         source = new EventSource(url);
+        source.addEventListener('orders', e => {
+            if (leaving) return;
+            sessionStorage[lastEvent] = e.lastEventId;
+            for (const notice of JSON.parse(e.data)) held.set(notice.orderId, notice);
+            tell();
+        });
         // What changed while not connected is not told: reload once
         source.onopen = () => {
             connected = true;
@@ -142,7 +158,7 @@
 
     // One reload at a time; changes told meanwhile need one more after it. A hidden page waits until shown.
     async function update() {
-        if (leaving) return;
+        if (leaving || !live) return;
         if (running || document.hidden) {
             pending = true;
             return;
@@ -158,6 +174,25 @@
         }
         running = false;
         if (pending) update();
+    }
+
+    // Those of a hidden page wait until it is shown. The new notice of an order replaces the one before
+    function tell() {
+        if (document.hidden) return;
+        const several = held.has(null) || held.size > 3;
+        for (const { orderId, text, css } of several ? [{ orderId: null, text: 'changed', css: 'toast-info' }] : held.values()) {
+            const toast = document.createElement('div');
+            toast.className = `toast order-notice ${css}`;
+            toast.dataset.order = orderId;
+            const link = document.createElement('a');
+            link.href = new URL(orderId === null ? 'trading' : `trading/orders/${orderId}`, url);
+            link.textContent = orderId === null ? 'Several of your orders' : `Order #${orderId}`;
+            toast.append(link, ` ${text}`);
+            notices.querySelector(`[data-order="${orderId}"]`)?.remove();
+            notices.append(toast);
+        }
+        held.clear();
+        for (const old of [...notices.querySelectorAll('.order-notice')].slice(0, -3)) old.remove();
     }
 
     // While connected, the data is current: show the time as of now

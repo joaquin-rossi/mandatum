@@ -7,9 +7,15 @@ public interface ExchangeAdmin {
         createSymbol(symbol, 0);
     }
 
-    void createSymbol(String symbol, int decimals);
+    default void createSymbol(String symbol, int decimals) {
+        createSymbol(symbol, decimals, Currency.USD);
+    }
+
+    void createSymbol(String symbol, int decimals, Currency currency);
 
     void setDecimals(String symbol, int decimals);
+
+    void setCurrency(String symbol, Currency currency);
 
     // A paused symbol rejects new orders. Those on its book stay, and can be reduced and canceled.
     void setPaused(String symbol, boolean paused);

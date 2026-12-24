@@ -24,11 +24,14 @@ import mandatum.web.client.MandatumClient;
 import mandatum.web.client.MarketData;
 import mandatum.web.client.NewOrder;
 import mandatum.web.client.OpenOrder;
+import mandatum.web.client.OrderInfo;
 import mandatum.web.client.Position;
 import mandatum.web.view.Format;
 import mandatum.web.view.OrderEstimate;
 import mandatum.web.view.Pager;
 import mandatum.web.view.PositionRow;
+import mandatum.web.view.Tone;
+import mandatum.web.view.Unit;
 
 import lombok.RequiredArgsConstructor;
 
@@ -37,9 +40,23 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class TradingController {
     // A message about an order, shown as before + link to the order + after
-    public record OrderNotice(boolean error, String before, long orderId, String after, List<Long> selfTrades) implements Serializable {
-        OrderNotice(boolean error, String before, long orderId, String after) {
-            this(error, before, orderId, after, List.of());
+    public record OrderNotice(Tone tone, String before, long orderId, String after, List<Long> selfTrades) implements Serializable {
+        OrderNotice(Tone tone, String before, long orderId, String after) {
+            this(tone, before, orderId, after, List.of());
+        }
+
+        static OrderNotice submitted(MandatumClient.SubmitResponse result, NewOrder order, OrderInfo.Outcome outcome, Unit unit) {
+            var terms = Format.side(order.side()) + " " + Format.number(order.qty()) + " " + order.symbol()
+                + (order.price() == null ? " at any price" : " @ " + Format.money(unit, order.price()));
+            long filled = outcome.filled(), canceled = outcome.canceled();
+            if (canceled > 0 && filled == 0) {
+                return new OrderNotice(Tone.WARNING, "", result.orderId(), " was canceled: " + terms + (order.trigger() == null ? ", as nothing could trade" : ""), result.selfTrades());
+            }
+            var text = " submitted: " + terms;
+            if (outcome.waiting()) text += ". Waiting for its trigger";
+            else if (filled == order.qty()) text += ". Filled";
+            else if (filled > 0) text += ". " + Format.number(filled) + " traded, " + Format.number(order.qty() - filled) + (canceled > 0 ? " canceled" : " on the book");
+            return new OrderNotice(canceled > 0 ? Tone.WARNING : filled > 0 ? Tone.OK : Tone.INFO, "", result.orderId(), text, result.selfTrades());
         }
     }
 
@@ -61,6 +78,7 @@ public class TradingController {
         }
     }
 
+    private static final String UNAVAILABLE = "Exchange unavailable";
     private static final int POSITIONS_PAGE = 10, ORDERS_PAGE = 10, ACTIVITY_PAGE = 10;
 
     private final MandatumClient client;
@@ -118,10 +136,10 @@ public class TradingController {
             var book = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol));
             var order = input.order(symbol, book.decimals());
             var result = client.submit(user.getToken(), order);
-            redirect.addFlashAttribute("notice", new OrderNotice(false, "", result.orderId(),
-                " submitted: " + Format.side(order.side()) + " " + Format.number(order.qty()) + " " + symbol
-                    + (order.price() == null ? " at any price" : " @ " + Format.price(order.price(), book.decimals()))
-                    + (result.filled() > 0 || (!order.canMake() && order.trigger() == null) ? ". " + Format.number(result.filled()) + " traded" : ""), result.selfTrades()));
+            // With a trigger it may be waiting, or have fired already
+            var outcome = order.trigger() == null ? OrderInfo.Outcome.of(order, result.filled())
+                : client.order(user.getToken(), result.orderId()).map(OrderInfo::outcome).orElseThrow();
+            redirect.addFlashAttribute("notice", OrderNotice.submitted(result, order, outcome, book.unit()));
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("orderError", e.getMessage());
             redirect.addFlashAttribute("order", input);
@@ -129,7 +147,7 @@ public class TradingController {
         return "redirect:" + safe(back);
     }
 
-    // Empty when the order would not be accepted
+    // blocked: why it is not worth sending as far as the web knows, which may be late. Null if it is
     @GetMapping("/estimate")
     String estimate(@AuthenticationPrincipal WebUser user, @RequestParam String symbol, OrderInput input, Model model) {
         var book = market.book(symbol);
@@ -137,10 +155,13 @@ public class TradingController {
             try {
                 var last = book.get().lastTrade() == null ? null : book.get().lastTrade().price();
                 var own = client.openOrders(user.getToken()).stream().filter(o -> o.symbol().equals(symbol)).toList();
-                model.addAttribute("estimate", OrderEstimate.of(book.get().depth(), last, own, input.order(symbol, book.get().decimals())));
-                model.addAttribute("decimals", book.get().decimals());
+                var estimate = OrderEstimate.of(book.get().depth(), last, own, input.order(symbol, book.get().decimals()));
+                model.addAttribute("estimate", estimate);
+                model.addAttribute("blocked", market.unavailable() != null ? UNAVAILABLE : book.get().paused() ? "The symbol is paused"
+                    : estimate.refusal() == null ? null : estimate.refusal().startsWith("Rejected") ? "It would be rejected" : "It would be canceled");
+                model.addAttribute("unit", book.get().unit());
             } catch (MandatumClient.RequestFailedException e) {
-                // Sending the order tells why
+                model.addAttribute("blocked", UNAVAILABLE);
             }
         }
         return "fragments/estimate";
@@ -159,9 +180,9 @@ public class TradingController {
                   @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             client.cancel(user.getToken(), orderId);
-            redirect.addFlashAttribute("notice", new OrderNotice(false, "", orderId, " canceled"));
+            redirect.addFlashAttribute("notice", new OrderNotice(Tone.INFO, "", orderId, " canceled"));
         } catch (MandatumClient.RequestFailedException e) {
-            redirect.addFlashAttribute("notice", new OrderNotice(true, "", orderId, " not canceled. " + e.getMessage()));
+            redirect.addFlashAttribute("notice", new OrderNotice(Tone.ERROR, "", orderId, " not canceled. " + e.getMessage()));
         }
         return "redirect:" + safe(back);
     }
@@ -185,20 +206,20 @@ public class TradingController {
                   @RequestParam(required = false) Long qty, @RequestParam(required = false) BigDecimal price, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             if (qty == null && price == null) throw new MandatumClient.RequestFailedException("Write the new quantity, the new price or both");
-            int decimals = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol)).decimals();
-            var units = price == null ? null : units(price, decimals);
+            var unit = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol)).unit();
+            var units = price == null ? null : units(price, unit.decimals());
             var result = client.change(user.getToken(), orderId, qty, units);
-            redirect.addFlashAttribute("notice", new OrderNotice(false, "", orderId, " changed to "
-                + (qty == null ? "a price of " : Format.number(qty) + (units == null ? "" : " @ ")) + (units == null ? "" : Format.price(units, decimals))
+            redirect.addFlashAttribute("notice", new OrderNotice(result.filled() > 0 ? Tone.OK : Tone.INFO, "", orderId, " changed to "
+                + (qty == null ? "a price of " : Format.number(qty) + (units == null ? "" : " @ ")) + (units == null ? "" : Format.money(unit, units))
                 + (result.filled() > 0 ? ". " + Format.number(result.filled()) + " traded" : ""), result.selfTrades()));
         } catch (MandatumClient.RequestFailedException e) {
-            redirect.addFlashAttribute("notice", new OrderNotice(true, "", orderId, " not changed. " + e.getMessage()));
+            redirect.addFlashAttribute("notice", new OrderNotice(Tone.ERROR, "", orderId, " not changed. " + e.getMessage()));
         }
         return "redirect:" + safe(back);
     }
 
     // Only local paths, to avoid open redirects
-    private static String safe(String back) {
+    static String safe(String back) {
         return back.matches("/[A-Za-z0-9/_.?=&-]*") && !back.startsWith("//") ? back : "/trading";
     }
 }

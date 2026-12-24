@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 
+import mandatum.Currency;
 import mandatum.ExchangeAdmin;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
@@ -38,6 +40,7 @@ class ExchangeImpl implements Exchange {
 
     private final Map<String, Book> symbols = new LinkedHashMap<>();
     private final Map<String, Integer> decimals = new LinkedHashMap<>();
+    private final Map<String, Currency> currencies = new HashMap<>();
     private final AtomicLong nextOrderId = new AtomicLong();
     private final AtomicLong nextTradeId = new AtomicLong();
     private final EventTraderView traderView = new EventTraderView();
@@ -82,7 +85,7 @@ class ExchangeImpl implements Exchange {
     }
 
     private void restore(Journal.State state) {
-        for (var s : state.symbols()) addBook(s.symbol(), s.decimals()).setPaused(s.paused());
+        for (var s : state.symbols()) addBook(s.symbol(), s.decimals(), s.currency()).setPaused(s.paused());
         state.lastPrices().forEach((symbol, price) -> getBook(symbol).restore(price));
         for (var order : state.openOrders()) getBook(order.symbol()).restore(order);
         nextOrderId.set(state.nextOrderId());
@@ -104,8 +107,9 @@ class ExchangeImpl implements Exchange {
         journal.await(done);
     }
 
-    private Book addBook(String symbol, int decimals) {
+    private Book addBook(String symbol, int decimals, Currency currency) {
         this.decimals.put(symbol, decimals);
+        currencies.put(symbol, currency);
         var book = new Book(symbol, nextTradeId::getAndIncrement, this::publish);
         symbols.put(symbol, book);
         return book;
@@ -127,17 +131,24 @@ class ExchangeImpl implements Exchange {
         return journal.history();
     }
 
-    void createSymbol(String symbol, int decimals) {
+    void createSymbol(String symbol, int decimals, Currency currency) {
         Objects.requireNonNull(symbol, "symbol");
+        Objects.requireNonNull(currency, "currency");
         checkDecimals(decimals);
         journal.check();
-        await(addSymbol(symbol, decimals));
+        await(addSymbol(symbol, decimals, currency));
     }
 
     void setDecimals(String symbol, int decimals) {
         checkDecimals(decimals);
         journal.check();
         await(changeDecimals(symbol, decimals));
+    }
+
+    void setCurrency(String symbol, Currency currency) {
+        Objects.requireNonNull(currency, "currency");
+        journal.check();
+        await(changeCurrency(symbol, currency));
     }
 
     void setPaused(String symbol, boolean paused) {
@@ -156,6 +167,13 @@ class ExchangeImpl implements Exchange {
         return publish(new ExchangeUpdate.DecimalsChanged(symbol, decimals));
     }
 
+    synchronized
+    private CompletableFuture<Void> changeCurrency(String symbol, Currency currency) {
+        getBook(symbol);
+        currencies.put(symbol, currency);
+        return publish(new ExchangeUpdate.CurrencyChanged(symbol, currency));
+    }
+
     // Holding the book's lock too, so its operations are recorded and notified on the right side of the change
     synchronized
     private CompletableFuture<Void> changePaused(String symbol, boolean paused) {
@@ -171,13 +189,13 @@ class ExchangeImpl implements Exchange {
     }
 
     synchronized
-    private CompletableFuture<Void> addSymbol(String symbol, int decimals) {
+    private CompletableFuture<Void> addSymbol(String symbol, int decimals, Currency currency) {
         if (symbols.containsKey(symbol)) {
             throw new SymbolExistsException(symbol);
         }
 
-        addBook(symbol, decimals);
-        return publish(new ExchangeUpdate.SymbolCreated(symbol, decimals, false));
+        addBook(symbol, decimals, currency);
+        return publish(new ExchangeUpdate.SymbolCreated(symbol, decimals, currency, false));
     }
 
     @Override
@@ -208,7 +226,8 @@ class ExchangeImpl implements Exchange {
         var listener = exchangeView.listener(consumer);
         CompletableFuture<Void> started;
         synchronized (this) {
-            var created = decimals.entrySet().stream().map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue(), getBook(s.getKey()).isPaused())).toList();
+            var created = decimals.entrySet().stream()
+                .map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue(), currencies.get(s.getKey()), getBook(s.getKey()).isPaused())).toList();
             started = inOrder(seq -> exchangeView.start(listener, created));
         }
         await(started);

@@ -65,11 +65,24 @@ public class Format {
     }
 
     public int decimals(String symbol) {
-        return market.book(symbol).map(MarketData.SymbolBook::decimals).orElse(0);
+        return unit(symbol).decimals();
     }
 
-    public String price(String symbol, Long price) {
-        return price(price, decimals(symbol));
+    public Unit unit(String symbol) {
+        return market.book(symbol).map(MarketData.SymbolBook::unit).orElse(Unit.NONE);
+    }
+
+    // With the currency. It is for a price on its own: in the book and the axes of the charts there are only numbers
+    public String money(String symbol, Number price) {
+        return money(unit(symbol), price);
+    }
+
+    public static String money(Unit unit, Number price) {
+        if (price == null) return "–";
+        var number = average(price instanceof BigDecimal b ? b : BigDecimal.valueOf(price.longValue()), unit.decimals());
+        // $5, but kr 5
+        boolean word = !unit.sign().isEmpty() && Character.isLetter(unit.sign().codePointBefore(unit.sign().length()));
+        return unit.sign() + (word ? "\u00a0" : "") + number;
     }
 
     // Always with all the decimals, so they line up
@@ -78,10 +91,6 @@ public class Format {
     }
 
     // An average, which may be between two prices, or a sum of prices by quantities
-    public String average(String symbol, BigDecimal price) {
-        return average(price, decimals(symbol));
-    }
-
     public static String average(BigDecimal price, int decimals) {
         return price == null ? "–" : String.format(Locale.US, "%,." + decimals + "f", price.movePointLeft(decimals));
     }

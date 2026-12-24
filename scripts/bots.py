@@ -7,7 +7,7 @@ Between them they act for everybody in a market:
 - News move the price at once, and bring many trades.
 - Everybody else trades at the best prices, more when others do.
 
-    scripts/bots.py [SYMBOL] [--center 10000] [--decimals 2] [--volatility 1] [--rate 100] [--server http://localhost:8080]
+    scripts/bots.py [SYMBOL] [--center 10000] [--decimals 2] [--currency USD] [--sign $] [--volatility 1] [--rate 100] [--server http://localhost:8080]
 
 Ctrl+C stops them. Their orders stay on the book, and the next run goes on from the last price,
 unless it is far from the center.
@@ -101,6 +101,8 @@ class Bot:
                 print(f"{self.symbol} is paused. Waiting", flush=True)
             paused = True
             time.sleep(PAUSED_WAIT)
+        if paused:
+            print(f"{self.symbol} is trading again", flush=True)
         self.orders[accepted["orderId"]] = (price, qty)
 
     def reduce(self, order_id, qty):
@@ -259,7 +261,7 @@ def run(args):
     for name in "bot-bid", "bot-ask":
         admin.send("POST", "/admin/users", {"name": name, "password": name, "roles": ["TRADER"]}, ignore=(409,))
     admin.send("POST", f"/admin/symbols/{args.symbol}", ignore=(409,))
-    admin.send("PATCH", f"/admin/symbols/{args.symbol}", {"decimals": args.decimals})
+    admin.send("PATCH", f"/admin/symbols/{args.symbol}", {"decimals": args.decimals, "currency": {"code": args.currency, "sign": args.sign}})
     buyer, seller = Bot(args.server, args.symbol, "BUY"), Bot(args.server, args.symbol, "SELL")
     price = last_price(buyer.client, args.symbol)
     if price is None or not args.center / 2 < price < args.center * 2:
@@ -267,7 +269,7 @@ def run(args):
     market = Market(price, args.center, args.volatility)
     buyer.refresh()
     seller.refresh()
-    print(f"{args.symbol} from {market.price / 10 ** args.decimals:,.{args.decimals}f}. Ctrl+C to stop")
+    print(f"{args.symbol} from {args.sign}{market.price / 10 ** args.decimals:,.{args.decimals}f}. Ctrl+C to stop")
 
     trades_per_take, others = 1.5, 0
     due = time.monotonic()
@@ -303,6 +305,8 @@ def main():
     parser.add_argument("symbol", nargs="?", default="SPY", help="created if it does not exist (default: %(default)s)")
     parser.add_argument("--center", type=int, default=10000, help="the price it stays around (default: %(default)s)")
     parser.add_argument("--decimals", type=int, default=2, help="how many of the price's digits are shown after the point: with 2, 10000 is 100.00 (default: %(default)s)")
+    parser.add_argument("--currency", default="USD", help="what the prices are in (default: %(default)s)")
+    parser.add_argument("--sign", default="$", help="that of the currency (default: %(default)s)")
     parser.add_argument("--volatility", type=float, default=1, help="typical change in a minute, in percent (default: %(default)s)")
     parser.add_argument("--rate", type=float, default=100, help="typical trades per second (default: %(default)s)")
     parser.add_argument("--server", default="http://localhost:8080", help="(default: %(default)s)")

@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 
 // Follows a server-sent events stream on a virtual thread, reconnecting when it drops, until closed.
+// If its events have an id, it goes on after the last one.
 @Slf4j
 final class SseStream implements AutoCloseable {
     private static final Duration RETRY = Duration.ofSeconds(2);
@@ -19,6 +20,8 @@ final class SseStream implements AutoCloseable {
     private final Thread thread;
     private volatile boolean closed;
     private volatile Stream<String> body;
+    // Only used by the thread
+    private String lastId;
 
     // token: null for what is public. onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
     private SseStream(HttpClient client, URI uri, String token, Runnable onConnect, Runnable onDisconnect,
@@ -28,6 +31,7 @@ final class SseStream implements AutoCloseable {
                 try {
                     var request = HttpRequest.newBuilder(uri).header("Accept", "text/event-stream");
                     if (token != null) request.header("Authorization", MandatumClient.bearer(token));
+                    if (lastId != null) request.header("Last-Event-ID", lastId);
                     var response = client.send(request.build(), HttpResponse.BodyHandlers.ofLines());
                     body = response.body();
                     if (closed) {
@@ -40,6 +44,8 @@ final class SseStream implements AutoCloseable {
                     } else {
                         log.warn("{} answered {}", uri, response.statusCode());
                         response.body().close();
+                        // It may be that event which is not there any more
+                        lastId = null;
                     }
                 } catch (IOException | RuntimeException e) {
                     if (!closed) log.debug("{} disconnected: {}", uri, e.toString());
@@ -72,18 +78,21 @@ final class SseStream implements AutoCloseable {
         thread.interrupt();
     }
 
-    private static void read(Stream<String> body, BiConsumer<String, String> onEvent) {
-        var event = new String[1];
+    private void read(Stream<String> body, BiConsumer<String, String> onEvent) {
+        var event = new String[2];
         var data = new StringBuilder();
         body.forEach(line -> {
             if (line.isEmpty()) {
                 if (event[0] != null && !data.isEmpty()) {
                     onEvent.accept(event[0], data.toString());
                 }
-                event[0] = null;
+                if (event[1] != null) lastId = event[1];
+                event[0] = event[1] = null;
                 data.setLength(0);
             } else if (line.startsWith("event:")) {
                 event[0] = line.substring("event:".length()).strip();
+            } else if (line.startsWith("id:")) {
+                event[1] = line.substring("id:".length()).strip();
             } else if (line.startsWith("data:")) {
                 var value = line.substring("data:".length());
                 data.append(value.startsWith(" ") ? value.substring(1) : value);

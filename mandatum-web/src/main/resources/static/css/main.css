@@ -58,7 +58,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 0 0 12px; text-transform: upperc
 /* As high with a pager as without it */
 .list-head { align-items: center; min-height: 28px; }
 .list-head form { margin: 0; }
-.list-head form button { height: 28px; padding: 0 10px; font-size: 13px; }
+.list-head form button, .list-head > button { height: 28px; padding: 0 10px; font-size: 13px; }
 .pager { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
 .pager span:first-child { margin-right: 6px; }
 .pager .button { height: 28px; padding: 0 10px; font-size: 13px; }
@@ -139,16 +139,23 @@ a:focus-visible, button:focus-visible, .button:focus-visible, label:has(> input[
 /* Shown by their label */
 input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; padding: 0; margin: 0; }
 
-.inline-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 0; }
-/* Below its button, at the right: the prices and the book are still in sight */
-.order-dialog { width: 360px; margin: 104px max(20px, calc((100vw - 1100px) / 2 + 20px)) auto auto; padding: 0; color: var(--text);
+.dialog { width: 360px; margin: 104px auto auto; padding: 0; color: var(--text);
                 background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
-.order-dialog::backdrop { background: rgba(31, 35, 40, .12); }
-.order-form { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; }
-.order-form p { margin: 0; }
-.order-form .primary { justify-content: center; }
-.order-title { display: flex; justify-content: space-between; align-items: baseline; }
-.order-title h2 { margin: 0; }
+.dialog::backdrop { background: rgba(31, 35, 40, .12); }
+/* Below its button, at the right: the prices and the book are still in sight */
+.order-dialog { margin-right: max(20px, calc((100vw - 1100px) / 2 + 20px)); }
+.dialog-form { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; }
+.dialog-form p { margin: 0; }
+.dialog-form .primary { justify-content: center; }
+.submit { display: flex; gap: 8px; }
+.submit .primary { flex: 1; }
+.submit button { white-space: nowrap; }
+#override { color: var(--ask); }
+[hidden] { display: none !important; }
+/* It says why, so it has to be readable */
+.dialog-form .primary:disabled { opacity: 1; background: var(--bg); border-color: var(--border); color: var(--muted); }
+.dialog-title { display: flex; justify-content: space-between; align-items: baseline; }
+.dialog-title h2 { margin: 0; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .conditions { grid-template-columns: minmax(0, 1fr) 200px; }
 .pair input, .pair select { min-width: 0; width: 100%; }
@@ -163,7 +170,7 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 .side-sell:has(:checked) { background: var(--ask); border-color: var(--ask); color: #fff; }
 .estimate { display: grid; gap: 4px; margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 .estimate div { display: flex; justify-content: space-between; gap: 12px; }
-.estimate dt { color: var(--muted); }
+.estimate dt { color: var(--muted); white-space: nowrap; }
 .estimate dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .quote { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .row-form { display: flex; gap: 6px; margin: 0; }
@@ -179,6 +186,7 @@ td button { height: 28px; padding: 0 10px; }
 @keyframes toast-out { 0%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation-timing-function: steps(1, end); } }
 
+.toast-info { background: var(--surface); border-color: var(--border); }
 .toast-ok { background: var(--ok-bg); border-color: #b7dfc0; }
 .toast-error { background: var(--error-bg); border-color: #f0c2bf; }
 .toast-warning { background: #fff7e0; border-color: #ecd79a; }
@@ -337,7 +345,7 @@ p.empty { margin: 0; }
     /* Smaller, and iOS zooms in when typing */
     input, select { font-size: 16px; }
     td button { height: 36px; }
-    .pager .button, .list-head form button { height: 36px; }
+    .pager .button, .list-head form button, .list-head > button { height: 36px; }
     .cancel-orders { width: 84px; }
     /* Three and two */
     .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
@@ -347,7 +355,8 @@ p.empty { margin: 0; }
     .wide { display: none; }
 
     .conditions { grid-template-columns: minmax(0, 1fr); }
-    .order-dialog { width: auto; max-width: none; margin: 112px 12px auto; }
+    .submit button { padding: 0 6px; font-size: 13px; }
+    .dialog { width: auto; max-width: none; margin: 112px 12px auto; }
 
     /* The cumulative total is already in the chart; without it large quantities fit */
     .level .total { display: none; }

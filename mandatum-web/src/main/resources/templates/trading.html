@@ -70,7 +70,7 @@
                     <td data-label="Symbol"><a th:href="@{/market/{s}(s=${o.symbol})}" th:text="${o.symbol}"></a> <span th:if="${o.waiting}" class="paused">Waiting</span></td>
                     <td data-label="Side" th:text="${o.side == 'BUY'} ? 'Buy' : 'Sell'" th:classappend="${o.side == 'BUY'} ? 'bid' : 'ask'"></td>
                     <td class="num" data-label="Remaining" th:text="${@fmt.number(o.remaining)}" th:title="${@fmt.number(o.remaining)}"></td>
-                    <td class="num" data-label="Price" th:with="price=${o.price} ? ${@fmt.price(o.symbol, o.price)} : 'Any'" th:text="${price}" th:title="${price}"></td>
+                    <td class="num" data-label="Price" th:with="price=${o.price} ? ${@fmt.money(o.symbol, o.price)} : 'Any'" th:text="${price}" th:title="${price}"></td>
                     <td class="actions">
                         <form th:action="@{/trading/orders/{id}/cancel(id=${o.orderId})}" method="post">
                             <input type="hidden" name="back" th:value="${ordersUrl}">
@@ -96,7 +96,7 @@
                     <td><time th:replace="~{fragments/layout :: local-time(${e.time})}"></time></td>
                     <td th:text="${e.label}" th:classappend="${#strings.endsWith(e.type, 'Rejected')} ? 'ask' : (${e.type == 'Filled'} ? 'strong')"></td>
                     <td><a th:href="@{/trading/orders/{id}(id=${e.orderId})}" th:text="'Order #' + ${e.orderId}"></a> · <a
-                        th:href="@{/market/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text(@fmt.decimals(e.symbol))}"></span><th:block th:if="${e.tradeId != null}"> · <a
+                        th:href="@{/market/{s}(s=${e.symbol})}" th:text="${e.symbol}"></a> <span th:text="${e.text(@fmt.unit(e.symbol))}"></span><th:block th:if="${e.tradeId != null}"> · <a
                         th:href="@{/market/{s}/trades/{id}(s=${e.symbol},id=${e.tradeId})}" th:text="'Trade #' + ${e.tradeId}"></a></th:block></td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(activity)}"><td colspan="3" class="empty">No activity</td></tr>

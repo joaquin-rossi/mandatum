@@ -1,6 +1,7 @@
 package mandatum.web.client;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import mandatum.web.WebProperties;
 
@@ -49,7 +51,7 @@ public class MandatumClient {
         }
     }
 
-    private static final int ACTIVITY_READ = 100, MAX_ACTIVITY_READS = 20;
+    private static final int MAX_EVENTS = 500, ACTIVITY_READ = 100, MAX_ACTIVITY_READS = 20;
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
     private final WebProperties properties;
@@ -69,8 +71,9 @@ public class MandatumClient {
             .DELETE());
     }
 
-    public void createSymbol(String token, String symbol, int decimals) {
-        send(HttpRequest.newBuilder(properties.resolve("/admin/symbols/" + symbol + "?decimals=" + decimals))
+    public void createSymbol(String token, String symbol, int decimals, String currency, String sign) {
+        send(HttpRequest.newBuilder(properties.resolve("/admin/symbols/" + symbol + "?decimals=" + decimals
+                + "&currency=" + URLEncoder.encode(currency, StandardCharsets.UTF_8) + "&sign=" + URLEncoder.encode(sign, StandardCharsets.UTF_8)))
             .header("Authorization", bearer(token))
             .POST(HttpRequest.BodyPublishers.noBody()));
     }
@@ -167,6 +170,15 @@ public class MandatumClient {
             if (changes.size() < ACTIVITY_READ) return new Activity(lines.lines(), null);
         }
         return new Activity(lines.lines(), before);
+    }
+
+    // The first ones after that id, oldest first and with the same fields as in the stream
+    public List<JsonNode> eventsAfter(String token, long id) {
+        var events = new ArrayList<JsonNode>();
+        for (var change : mapper.readTree(get(token, "/activity?limit=" + MAX_EVENTS + "&after=" + id).orElseThrow())) {
+            events.add(((ObjectNode) change.get("event")).put("id", change.get("id").asLong()).put("time", change.get("time").asString()));
+        }
+        return events;
     }
 
     // token: null for what is public

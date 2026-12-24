@@ -11,6 +11,7 @@ import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.LongConsumer;
 
+import mandatum.Currency;
 import mandatum.ExchangeHistory;
 
 // Records the events in SQLite databases: the history, with a file per day, and in another the state they lead to.
@@ -29,7 +31,7 @@ import mandatum.ExchangeHistory;
 // cut is taken from the history.
 // After a failed write no more operations are accepted.
 class SqliteJournal implements Journal {
-    private static final int VERSION = 8;
+    private static final int VERSION = 9;
     // The first one with the history apart
     private static final int HISTORY_VERSION = 7;
     private static final int MAX_BATCH = 1_000;
@@ -218,9 +220,11 @@ class SqliteJournal implements Journal {
                 createTables(connection);
                 statement.execute("PRAGMA user_version = " + VERSION);
                 statement.execute("COMMIT");
-            } else if (version == HISTORY_VERSION) {
-                upgradeOrders(connection);
-            } else if (version < HISTORY_VERSION) {
+            } else if (version == VERSION) {
+                // Nothing to do
+            } else if (version >= HISTORY_VERSION) {
+                upgrade(connection, version);
+            } else {
                 // What an upgrade that did not end left
                 deleteDir(upgraded);
                 upgrade(connection, version, upgraded);
@@ -246,10 +250,25 @@ class SqliteJournal implements Journal {
         PositionTable.create(connection);
     }
 
+    // They were all in dollars
+    private static void addCurrency(Statement statement) throws SQLException {
+        statement.execute("ALTER TABLE symbol ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD'");
+        statement.execute("ALTER TABLE symbol ADD COLUMN currency_sign TEXT NOT NULL DEFAULT '$'");
+    }
+
+    private static void upgrade(Connection connection, int version) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            statement.execute("BEGIN IMMEDIATE");
+            if (version == 7) upgradeOrders(connection);
+            addCurrency(statement);
+            statement.execute("PRAGMA user_version = " + VERSION);
+            statement.execute("COMMIT");
+        }
+    }
+
     // Version 7 had no triggers, and the orders could not change
     private static void upgradeOrders(Connection connection) throws SQLException {
         try (var statement = connection.createStatement()) {
-            statement.execute("BEGIN IMMEDIATE");
             statement.execute("ALTER TABLE symbol ADD COLUMN last_price INTEGER");
             statement.execute("UPDATE symbol SET last_price = (SELECT close FROM candle WHERE symbol = name ORDER BY minute DESC LIMIT 1)");
             statement.execute("DROP INDEX open_order_participant");
@@ -259,8 +278,6 @@ class SqliteJournal implements Journal {
                 INSERT INTO open_order (position, order_id, symbol, participant, side, price, remaining, can_take, can_make, min_fill, expires_at)
                 SELECT position, order_id, symbol, participant, side, price, remaining, 1, 1, 0, expires_at FROM old_open_order""");
             statement.execute("DROP TABLE old_open_order");
-            statement.execute("PRAGMA user_version = " + VERSION);
-            statement.execute("COMMIT");
         }
     }
 
@@ -271,7 +288,10 @@ class SqliteJournal implements Journal {
             statement.execute("BEGIN IMMEDIATE");
             if (version >= 2 && version <= 4) statement.execute("ALTER TABLE symbol ADD COLUMN decimals INTEGER NOT NULL DEFAULT 0");
             if (version >= 2 && version <= 5) statement.execute("ALTER TABLE symbol ADD COLUMN paused INTEGER NOT NULL DEFAULT 0");
-            if (version >= 2) statement.execute("ALTER TABLE symbol ADD COLUMN last_price INTEGER");
+            if (version >= 2) {
+                statement.execute("ALTER TABLE symbol ADD COLUMN last_price INTEGER");
+                addCurrency(statement);
+            }
             for (var table : List.of("open_order", "next_id", "candle", "position")) statement.execute("DROP TABLE IF EXISTS " + table);
             createTables(connection);
 
@@ -281,7 +301,7 @@ class SqliteJournal implements Journal {
             var days = new HistoryDays(connection);
             if (version == 1) {
                 for (var symbol : OldEvents.symbols(connection)) {
-                    tables.apply(new Entry(Instant.EPOCH, new ExchangeUpdate.SymbolCreated(symbol, 0, false), List.of()));
+                    tables.apply(new Entry(Instant.EPOCH, new ExchangeUpdate.SymbolCreated(symbol, 0, Currency.USD, false), List.of()));
                 }
             }
 

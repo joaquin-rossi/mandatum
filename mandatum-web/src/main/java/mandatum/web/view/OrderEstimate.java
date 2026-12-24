@@ -11,10 +11,9 @@ import mandatum.web.client.MarketData;
 import mandatum.web.client.NewOrder;
 import mandatum.web.client.OpenOrder;
 
-// What would happen to an order with the book as it is now. refusal: null if it would be accepted; waiting: for its
-// trigger; average: of the
-// part that trades, null if none does; several: whether it trades at more than one price; total: with the rest at the
-// order's price, if it stays on the book, or null if it is not known
+// What would happen to an order with the book as it is now. refusal: null if it would trade or stay; waiting: for its
+// trigger; average: of the part that trades, null if none does; several: whether it trades at more than one price;
+// total: with the rest at the order's price, if it stays on the book, or null if it is not known
 public record OrderEstimate(NewOrder order, String refusal, boolean waiting, long traded, BigDecimal average, boolean several, long rest, BigDecimal total) {
     // last: the price of the last trade, null if there is none; own: the trader's open orders, which are canceled instead of traded with
     public static OrderEstimate of(MarketData.Depth depth, Long last, List<OpenOrder> own, NewOrder order) {
@@ -45,6 +44,8 @@ public record OrderEstimate(NewOrder order, String refusal, boolean waiting, lon
         if (!order.canTake() && !levels.isEmpty() && order.accepts(levels.getFirst().price())) reason = "it would trade now";
         else if (traded < order.minFill()) reason = "only " + Format.number(traded) + " can trade now";
         var refusal = reason == null ? null : (order.trigger() == null ? "Rejected: " : "Canceled: ") + reason;
+        // It is accepted, but all of it is canceled
+        if (refusal == null && traded == 0 && !order.canMake()) refusal = "Canceled: nothing trades now";
 
         var average = traded == 0 ? null : value.divide(BigDecimal.valueOf(traded), MathContext.DECIMAL128);
         var resting = order.canMake() ? BigDecimal.valueOf(order.price()).multiply(BigDecimal.valueOf(left)) : BigDecimal.ZERO;
