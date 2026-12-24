@@ -23,6 +23,7 @@
 
     // Once a form is sent, stop: another request could take the message meant for the next page
     addEventListener('submit', e => {
+        if (e.target.dataset.swap) return e.preventDefault();
         const { confirm: question } = e.target.dataset;
         if (question && !confirm(question)) return e.preventDefault();
         leaving = true;
@@ -33,7 +34,24 @@
     sessionStorage.removeItem('scroll');
     if (path === location.pathname) scrollTo(0, scroll);
 
-    addEventListener('popstate', update);
+    addEventListener('popstate', () => {
+        const params = new URLSearchParams(location.search);
+        for (const form of document.querySelectorAll('form[data-swap]')) {
+            for (const field of form.elements) if (field.name) field.value = params.get(field.name) ?? field.querySelector?.('option')?.value ?? '';
+        }
+        update();
+    });
+    // A form that filters or sorts the page. data-swap: the parameters that start again, as the lists are others
+    addEventListener('input', e => {
+        const form = e.target.closest('form[data-swap]');
+        if (!form) return;
+        const params = new URLSearchParams(location.search);
+        for (const name of form.dataset.swap.split(' ')) params.delete(name);
+        if (e.target.value) params.set(e.target.name, e.target.value);
+        else params.delete(e.target.name);
+        history.replaceState(null, '', `${location.pathname}?${params}`);
+        update();
+    });
     // Links to the same page with other parameters, without leaving it
     addEventListener('click', e => {
         if (!e.target.matches('a[data-swap]') || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -180,6 +198,8 @@
     function tell() {
         if (document.hidden) return;
         const several = held.has(null) || held.size > 3;
+        // Those that faded out keep their place while there are others below, which would move
+        if ([...notices.children].every(old => getComputedStyle(old).visibility === 'hidden')) notices.replaceChildren();
         for (const { orderId, text, css } of several ? [{ orderId: null, text: 'changed', css: 'toast-info' }] : held.values()) {
             const toast = document.createElement('div');
             toast.className = `toast order-notice ${css}`;
@@ -212,11 +232,12 @@
     function localizeTimes(root) {
         for (const time of root.querySelectorAll('time[datetime]')) {
             const at = new Date(time.dateTime);
-            const full = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${clock(at)}`;
+            const date = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+            const full = `${date} ${clock(at)}`;
             const today = at.toDateString() === new Date().toDateString();
             const minute = clock(at).slice(0, 5);
             const day = `${MONTHS[at.getMonth()]} ${at.getDate()}`;
-            time.textContent = { full, second: clock(at), minute, day, 'day minute': `${day}, ${minute}` }[time.dataset.show] ?? (today ? clock(at) : full);
+            time.textContent = { full, date, second: clock(at), minute, day, 'day minute': `${day}, ${minute}` }[time.dataset.show] ?? (today ? clock(at) : full);
             if (time.title) time.title = full;
         }
     }

@@ -1,15 +1,15 @@
 package mandatum.server.controller;
 
 import java.io.IOException;
+import java.security.Principal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
-import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,7 +31,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import mandatum.Currency;
 import mandatum.ExchangeAdmin;
 import mandatum.ExchangeHistory;
-import mandatum.server.Users;
+import mandatum.server.AdminActions;
+import mandatum.server.AdminActions.Type;
 
 import lombok.RequiredArgsConstructor;
 
@@ -42,38 +43,62 @@ import lombok.RequiredArgsConstructor;
 public class AdminController {
     // What is null does not change
     public record ChangeRequest(Integer decimals, Currency currency, Boolean paused) {}
-    public record UserRequest(String name, String password, List<Users.Role> roles) {}
+    public record ExchangeRequest(Boolean paused) {}
+
+    private static final int MAX_ACTIONS = 100;
 
     private final ExchangeAdmin admin;
-    private final Users users;
     private final ExchangeHistory history;
+    private final AdminActions actions;
+
+    @PatchMapping("/exchange")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Pause or resume the whole exchange", description = "While it is paused no symbol takes new orders. Each one keeps its own pause")
+    public void changeExchange(@RequestBody ExchangeRequest request, Principal principal) {
+        boolean paused = Objects.requireNonNull(request.paused(), "paused");
+        admin.setPaused(paused);
+        actions.add(principal.getName(), paused ? Type.EXCHANGE_PAUSED : Type.EXCHANGE_RESUMED, null, null);
+    }
 
     @PostMapping("/symbols/{symbol}")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Create a symbol", description = "currency and sign are what its prices are in, e.g. EUR and €. Both or none, which means USD and $")
     public void createSymbol(@PathVariable String symbol, @RequestParam(defaultValue = "0") int decimals,
-                             @RequestParam(required = false) String currency, @RequestParam(required = false) String sign) {
-        admin.createSymbol(symbol, decimals, currency == null && sign == null ? Currency.USD : new Currency(currency, sign));
+                             @RequestParam(required = false) String currency, @RequestParam(required = false) String sign, Principal principal) {
+        var in = currency == null && sign == null ? Currency.USD : new Currency(currency, sign);
+        admin.createSymbol(symbol, decimals, in);
+        actions.add(principal.getName(), Type.SYMBOL_CREATED, symbol, describe(decimals) + ", " + describe(in));
     }
 
     @PatchMapping("/symbols/{symbol}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void changeSymbol(@PathVariable String symbol, @RequestBody ChangeRequest request) {
-        if (request.decimals() != null) admin.setDecimals(symbol, request.decimals());
-        if (request.currency() != null) admin.setCurrency(symbol, request.currency());
-        if (request.paused() != null) admin.setPaused(symbol, request.paused());
+    public void changeSymbol(@PathVariable String symbol, @RequestBody ChangeRequest request, Principal principal) {
+        if (request.decimals() != null) {
+            admin.setDecimals(symbol, request.decimals());
+            actions.add(principal.getName(), Type.SYMBOL_CHANGED, symbol, describe(request.decimals()));
+        }
+        if (request.currency() != null) {
+            admin.setCurrency(symbol, request.currency());
+            actions.add(principal.getName(), Type.SYMBOL_CHANGED, symbol, describe(request.currency()));
+        }
+        if (request.paused() != null) {
+            admin.setPaused(symbol, request.paused());
+            actions.add(principal.getName(), request.paused() ? Type.SYMBOL_PAUSED : Type.SYMBOL_RESUMED, symbol, null);
+        }
     }
 
-    @GetMapping("/users")
-    public List<Users.Account> users() {
-        return users.all();
+    private static String describe(int decimals) {
+        return decimals + (decimals == 1 ? " decimal" : " decimals");
     }
 
-    @PostMapping("/users")
-    @ResponseStatus(HttpStatus.CREATED)
-    public void createUser(@RequestBody UserRequest request) {
-        if (users.add(request.name(), request.password(), request.roles())) return;
-        throw new ErrorResponseException(HttpStatus.CONFLICT, ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "User already exists: " + request.name()), null);
+    private static String describe(Currency currency) {
+        return currency.code() + " (" + currency.sign() + ")";
+    }
+
+    @GetMapping("/actions")
+    @Operation(summary = "What the admins did", description = "Newest first, those before the one with the given id")
+    public List<AdminActions.Action> actions(@RequestParam(defaultValue = "" + Long.MAX_VALUE) long before, @RequestParam(defaultValue = "20") int limit) {
+        return actions.before(before, Math.clamp(limit, 1, MAX_ACTIONS));
     }
 
     @GetMapping(path = "/trades", produces = "text/csv")

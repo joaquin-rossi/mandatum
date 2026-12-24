@@ -157,7 +157,7 @@ class ExchangeTest {
         exchange.subscribe(events::add);
         exchange.admin().createSymbol("QQQ", 2);
 
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.SymbolCreated("QQQ", 2, Currency.USD, false)), events);
+        assertEquals(List.of(new ExchangeEvent.ExchangeStatus(false), new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.SymbolCreated("QQQ", 2, Currency.USD, false)), events);
     }
 
     @Test
@@ -165,11 +165,11 @@ class ExchangeTest {
         var events = new ArrayList<ExchangeEvent>();
         exchange.subscribe(events::add);
         exchange.admin().setDecimals("SPY", 2);
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.DecimalsChanged("SPY", 2)), events);
+        assertEquals(List.of(new ExchangeEvent.ExchangeStatus(false), new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.DecimalsChanged("SPY", 2)), events);
 
         events.clear();
         exchange.subscribe(events::add);
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, Currency.USD, false)), events);
+        assertEquals(List.of(new ExchangeEvent.ExchangeStatus(false), new ExchangeEvent.SymbolCreated("SPY", 2, Currency.USD, false)), events);
 
         assertThrows(UnknownSymbolException.class, () -> exchange.admin().setDecimals("XXX", 2));
         assertThrows(IllegalArgumentException.class, () -> exchange.admin().setDecimals("SPY", -1));
@@ -183,7 +183,7 @@ class ExchangeTest {
         exchange.admin().createSymbol("SAP", 2, euro);
         exchange.subscribe(events::add);
         exchange.admin().setCurrency("SPY", euro);
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.SymbolCreated("SAP", 2, euro, false),
+        assertEquals(List.of(new ExchangeEvent.ExchangeStatus(false), new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.SymbolCreated("SAP", 2, euro, false),
             new ExchangeEvent.CurrencyChanged("SPY", euro)), events);
 
         assertThrows(UnknownSymbolException.class, () -> exchange.admin().setCurrency("XXX", euro));
@@ -211,9 +211,57 @@ class ExchangeTest {
         assertEquals(null, bob.submit("SPY", order(BUY, 100, 2)).rejection());
         assertEquals(List.of(), exchange.history().openOrders("alice"));
 
-        assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.PausedChanged("SPY", true),
+        assertEquals(List.of(new ExchangeEvent.ExchangeStatus(false), new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false), new ExchangeEvent.PausedChanged("SPY", true),
             new ExchangeEvent.PausedChanged("SPY", false)), changes);
         assertThrows(UnknownSymbolException.class, () -> exchange.admin().setPaused("XXX", true));
+    }
+
+    @Test
+    void aPausedExchangeRejectsNewOrdersInEverySymbol() {
+        exchange.admin().createSymbol("QQQ");
+        exchange.admin().setPaused("QQQ", true);
+        long open = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+        var changes = new ArrayList<ExchangeEvent>();
+        exchange.subscribe(changes::add);
+        changes.clear();
+
+        exchange.admin().setPaused(true);
+        exchange.admin().createSymbol("IWM");
+        for (var symbol : List.of("SPY", "QQQ", "IWM")) {
+            assertEquals(RejectReason.EXCHANGE_PAUSED, bob.submit(symbol, order(BUY, 100, 5)).rejection());
+        }
+        assertEquals(RejectReason.EXCHANGE_PAUSED, alice.replace("SPY", open, null, 101L).rejection());
+        assertTrue(alice.reduce("SPY", open, 2));
+
+        // What each symbol had is still there
+        exchange.admin().setPaused(false);
+        assertEquals(2, bob.submit("SPY", order(BUY, 100, 2)).filled());
+        assertEquals(RejectReason.SYMBOL_PAUSED, bob.submit("QQQ", order(BUY, 100, 5)).rejection());
+        assertEquals(List.of(new ExchangeEvent.ExchangeStatus(true), new ExchangeEvent.SymbolCreated("IWM", 0, Currency.USD, false),
+            new ExchangeEvent.ExchangeStatus(false)), changes);
+    }
+
+    @Test
+    void theExchangeCanCancelOrders() {
+        exchange.admin().createSymbol("QQQ");
+        long first = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+        long second = alice.submit("SPY", order(SELL, 101, 5)).orderId();
+        long other = alice.submit("QQQ", order(SELL, 101, 5)).orderId();
+        long bobs = bob.submit("SPY", order(BUY, 90, 5)).orderId();
+        var events = new ArrayList<TraderEvent>();
+        alice.subscribe(events::add);
+        events.clear();
+
+        assertTrue(exchange.admin().cancel("alice", "SPY", first));
+        assertFalse(exchange.admin().cancel("alice", "SPY", first));
+        assertFalse(exchange.admin().cancel("alice", "SPY", bobs));
+        assertEquals(List.of(second), exchange.admin().cancelAll("alice", "SPY"));
+        assertEquals(List.of(other), exchange.admin().cancelAll("alice"));
+        assertEquals(List.of(
+            new TraderEvent.Canceled("SPY", first, 5, CancelReason.BY_EXCHANGE),
+            new TraderEvent.Canceled("SPY", second, 5, CancelReason.BY_EXCHANGE),
+            new TraderEvent.Canceled("QQQ", other, 5, CancelReason.BY_EXCHANGE)), events);
+        assertEquals(1, exchange.history().openOrders("bob").size());
     }
 
     @Test

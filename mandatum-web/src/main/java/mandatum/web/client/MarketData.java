@@ -46,13 +46,19 @@ public class MarketData {
     private final Set<String> down = ConcurrentHashMap.newKeySet();
     private final List<Consumer<String>> listeners = new CopyOnWriteArrayList<>();
     private final List<Runnable> symbolsListeners = new CopyOnWriteArrayList<>();
+    private volatile boolean paused;
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
         var uri = properties.resolve("/exchange/events");
         down.add(uri.toString());
-        SseStream.follow(client, uri, null, () -> up(uri), () -> down(uri), (type, data) -> {
+        SseStream.follow(client, uri, () -> up(uri), () -> down(uri), (type, data) -> {
             var event = mapper.readTree(data);
+            if (type.equals("ExchangeStatus")) {
+                paused = event.get("paused").asBoolean();
+                changed(null);
+                return;
+            }
             var symbol = event.get("symbol").asString();
             var book = follow(symbol);
             if (event.has("decimals")) book.decimals = event.get("decimals").asInt();
@@ -71,7 +77,7 @@ public class MarketData {
         symbolsListeners.add(listener);
     }
 
-    // Called with the symbol that changed, or null when what changed is the availability, which all pages show
+    // Called with the symbol that changed, or null when it is the availability or the pause of the exchange, which all pages show
     public void onChange(Consumer<String> listener) {
         listeners.add(listener);
     }
@@ -79,6 +85,11 @@ public class MarketData {
     // Null when the market data is up to date
     public String unavailable() {
         return down.isEmpty() ? null : "No market data from the exchange";
+    }
+
+    // The whole exchange, whatever each symbol has
+    public boolean paused() {
+        return paused;
     }
 
     public Collection<SymbolBook> books() {
@@ -96,7 +107,7 @@ public class MarketData {
 
         var uri = properties.resolve("/symbols/" + symbol + "/events?types=LevelUpdated,Trade");
         down.add(uri.toString());
-        SseStream.follow(client, uri, null, () -> {
+        SseStream.follow(client, uri, () -> {
             load(book);
             up(uri);
         }, () -> down(uri), (type, data) -> {

@@ -1,5 +1,8 @@
 package mandatum.internal;
 
+import java.util.List;
+
+import mandatum.CancelReason;
 import mandatum.Currency;
 import mandatum.ExchangeAdmin;
 
@@ -27,5 +30,25 @@ class ExchangeAdminImpl implements ExchangeAdmin {
     @Override
     public void setPaused(String symbol, boolean paused) {
         exchange.setPaused(symbol, paused);
+    }
+
+    @Override
+    public void setPaused(boolean paused) {
+        exchange.setPaused(paused);
+    }
+
+    @Override
+    public boolean cancel(String participant, String symbol, long orderId) {
+        return exchange.cancel(participant, symbol, orderId, CancelReason.BY_EXCHANGE);
+    }
+
+    @Override
+    public List<Long> cancelAll(String participant) {
+        return exchange.cancelAll(participant, CancelReason.BY_EXCHANGE);
+    }
+
+    @Override
+    public List<Long> cancelAll(String participant, String symbol) {
+        return exchange.cancelAll(participant, symbol, CancelReason.BY_EXCHANGE);
     }
 }

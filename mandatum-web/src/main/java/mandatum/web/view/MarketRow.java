@@ -10,13 +10,14 @@ import mandatum.web.client.ChartRange;
 import mandatum.web.client.MarketData;
 
 // A symbol in the list. The rest is about the last 24 hours, and null or empty if nothing traded;
-// line: the price as an SVG path, in a box as wide as the number of candles and 100 high
-public record MarketRow(MarketData.Summary summary, String change, int direction, Long volume, BigDecimal turnover, String line) {
-    public static MarketRow of(MarketData.Summary summary, List<Candle> day, Instant now) {
-        if (day.isEmpty()) return new MarketRow(summary, null, 0, null, null, "");
+// ratio: what the price was multiplied by; amount: the turnover with its decimals; line: the price as an SVG path, in a box as wide as the number of candles and 100 high
+public record MarketRow(MarketData.Summary summary, String change, int direction, Double ratio, Long volume, BigDecimal turnover, BigDecimal amount, String line) {
+    public static MarketRow of(MarketData.Summary summary, int decimals, List<Candle> day, Instant now) {
+        if (day.isEmpty()) return new MarketRow(summary, null, 0, null, null, null, null, "");
         long open = day.getFirst().open(), last = day.getLast().close();
-        return new MarketRow(summary, PriceChart.percent(open, last), Long.signum(last - open),
-            day.stream().mapToLong(Candle::qty).sum(), PriceChart.turnover(day), line(day, ChartRange.DAY.from(now)));
+        var turnover = PriceChart.turnover(day);
+        return new MarketRow(summary, PriceChart.percent(open, last), Long.signum(last - open), (double) last / open,
+            day.stream().mapToLong(Candle::qty).sum(), turnover, turnover.movePointLeft(decimals), line(day, ChartRange.DAY.from(now)));
     }
 
     // In steps, as the price stays until the next trade

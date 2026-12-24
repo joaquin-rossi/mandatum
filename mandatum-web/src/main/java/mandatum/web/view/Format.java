@@ -5,7 +5,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
@@ -20,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 public class Format {
     private final MarketData market;
 
+    private static final String BYTES = " kMGTP";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
@@ -83,6 +86,41 @@ public class Format {
         // $5, but kr 5
         boolean word = !unit.sign().isEmpty() && Character.isLetter(unit.sign().codePointBefore(unit.sign().length()));
         return unit.sign() + (word ? "\u00a0" : "") + number;
+    }
+
+    // 1.5 MB
+    public static String bytes(long bytes) {
+        int unit = 0;
+        double value = bytes;
+        while (value >= 1000 && unit < BYTES.length() - 1) {
+            value /= 1000;
+            unit++;
+        }
+        return unit == 0 ? bytes + " B" : String.format(Locale.US, value < 10 ? "%.1f %sB" : "%.0f %sB", value, BYTES.charAt(unit));
+    }
+
+    public static String rate(double perSecond) {
+        return String.format(Locale.US, "%,.1f", perSecond);
+    }
+
+    public static String roles(List<String> roles) {
+        return roles.stream().map(Format::action).collect(Collectors.joining(", "));
+    }
+
+    // See MarketSort
+    public static String sort(String param) {
+        return switch (param) {
+            case "-change" -> "Highest change";
+            case "change" -> "Lowest change";
+            case "-volume" -> "Highest volume";
+            case "-turnover" -> "Highest turnover";
+            default -> "Symbol";
+        };
+    }
+
+    // SYMBOL_PAUSED -> Symbol paused
+    public static String action(String type) {
+        return type.charAt(0) + type.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
     // Always with all the decimals, so they line up

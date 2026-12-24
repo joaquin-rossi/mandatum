@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +19,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
+import java.util.function.Supplier;
 
+import mandatum.CancelReason;
 import mandatum.Currency;
 import mandatum.ExchangeAdmin;
 import mandatum.Exchange;
@@ -41,6 +44,7 @@ class ExchangeImpl implements Exchange {
     private final Map<String, Book> symbols = new LinkedHashMap<>();
     private final Map<String, Integer> decimals = new LinkedHashMap<>();
     private final Map<String, Currency> currencies = new HashMap<>();
+    private volatile boolean paused;
     private final AtomicLong nextOrderId = new AtomicLong();
     private final AtomicLong nextTradeId = new AtomicLong();
     private final EventTraderView traderView = new EventTraderView();
@@ -85,6 +89,7 @@ class ExchangeImpl implements Exchange {
     }
 
     private void restore(Journal.State state) {
+        paused = state.paused();
         for (var s : state.symbols()) addBook(s.symbol(), s.decimals(), s.currency()).setPaused(s.paused());
         state.lastPrices().forEach((symbol, price) -> getBook(symbol).restore(price));
         for (var order : state.openOrders()) getBook(order.symbol()).restore(order);
@@ -110,7 +115,7 @@ class ExchangeImpl implements Exchange {
     private Book addBook(String symbol, int decimals, Currency currency) {
         this.decimals.put(symbol, decimals);
         currencies.put(symbol, currency);
-        var book = new Book(symbol, nextTradeId::getAndIncrement, this::publish);
+        var book = new Book(symbol, nextTradeId::getAndIncrement, () -> paused, this::publish);
         symbols.put(symbol, book);
         return book;
     }
@@ -156,6 +161,11 @@ class ExchangeImpl implements Exchange {
         await(changePaused(symbol, paused));
     }
 
+    void setPaused(boolean paused) {
+        journal.check();
+        await(changePaused(paused));
+    }
+
     private static void checkDecimals(int decimals) {
         if (decimals < 0 || decimals > MAX_DECIMALS) throw new IllegalArgumentException("The decimals must be from 0 to " + MAX_DECIMALS);
     }
@@ -184,8 +194,24 @@ class ExchangeImpl implements Exchange {
         }
     }
 
-    private CompletableFuture<Void> publish(ExchangeUpdate symbol) {
-        return journal.append(new Journal.Entry(now(), symbol, List.of()), seq -> dispatcher.publish(symbol));
+    // The same, with every book
+    synchronized
+    private CompletableFuture<Void> changePaused(boolean paused) {
+        return holding(symbols.values().iterator(), () -> {
+            this.paused = paused;
+            return publish(new ExchangeUpdate.ExchangeStatus(paused));
+        });
+    }
+
+    private static <T> T holding(Iterator<Book> books, Supplier<T> action) {
+        if (!books.hasNext()) return action.get();
+        synchronized (books.next()) {
+            return holding(books, action);
+        }
+    }
+
+    private CompletableFuture<Void> publish(ExchangeUpdate update) {
+        return journal.append(new Journal.Entry(now(), update, List.of()), seq -> dispatcher.publish(update));
     }
 
     synchronized
@@ -228,7 +254,8 @@ class ExchangeImpl implements Exchange {
         synchronized (this) {
             var created = decimals.entrySet().stream()
                 .map(s -> new ExchangeUpdate.SymbolCreated(s.getKey(), s.getValue(), currencies.get(s.getKey()), getBook(s.getKey()).isPaused())).toList();
-            started = inOrder(seq -> exchangeView.start(listener, created));
+            boolean paused = this.paused;
+            started = inOrder(seq -> exchangeView.start(listener, paused, created));
         }
         await(started);
         return listener;
@@ -278,7 +305,7 @@ class ExchangeImpl implements Exchange {
         return new SubmitResult(orderId, submission.rejection(), submission.filled(), List.copyOf(submission.selfTrades()));
     }
 
-    boolean cancel(String participant, String symbol, long orderId) {
+    boolean cancel(String participant, String symbol, long orderId, CancelReason reason) {
         Objects.requireNonNull(symbol, "symbol");
         journal.check();
         var book = findBook(symbol);
@@ -286,22 +313,22 @@ class ExchangeImpl implements Exchange {
             await(publish(List.of(new BookEvent.CancelRejected(symbol, participant, orderId, RejectReason.UNKNOWN_SYMBOL))));
             return false;
         }
-        var result = book.cancel(participant, orderId);
+        var result = book.cancel(participant, orderId, reason);
         await(result.recorded());
         return result.ok();
     }
 
-    List<Long> cancelAll(String participant) {
-        return cancelAll(participant, books());
+    List<Long> cancelAll(String participant, CancelReason reason) {
+        return cancelAll(participant, books(), reason);
     }
 
-    List<Long> cancelAll(String participant, String symbol) {
-        return cancelAll(participant, List.of(getBook(symbol)));
+    List<Long> cancelAll(String participant, String symbol, CancelReason reason) {
+        return cancelAll(participant, List.of(getBook(symbol)), reason);
     }
 
-    private List<Long> cancelAll(String participant, List<Book> books) {
+    private List<Long> cancelAll(String participant, List<Book> books, CancelReason reason) {
         journal.check();
-        var cancellations = books.stream().map(b -> b.cancelAll(participant)).toList();
+        var cancellations = books.stream().map(b -> b.cancelAll(participant, reason)).toList();
         cancellations.forEach(c -> await(c.recorded()));
         return cancellations.stream().flatMap(c -> c.orderIds().stream()).toList();
     }

@@ -27,7 +27,7 @@ LEVEL_QTY = 400  # typical quantity at a price
 ORDERS = 3  # and in how many orders
 TRADE_QTY = 25  # typical quantity of one that takes others
 LEVELS = 25  # prices with orders on each side
-PAUSED_WAIT = 2  # seconds between attempts while the symbol is paused
+PAUSED_WAIT = 2  # seconds between attempts while the symbol or the exchange is paused
 MAX_WAIT = 10  # seconds between attempts when the server does not answer
 PULL = 0.01  # part of the way back to the center covered in a minute
 
@@ -95,7 +95,7 @@ class Bot:
     def submit(self, price, qty):
         order = {"symbol": self.symbol, "side": self.side, "price": max(1, price), "qty": qty}
         paused = False
-        # 422: rejected, which is only because the symbol is paused
+        # 422: rejected, which is only because the symbol or the exchange is paused
         while (accepted := self.client.send("POST", "/orders", order, ignore=(422,))) is None:
             if not paused:
                 print(f"{self.symbol} is paused. Waiting", flush=True)

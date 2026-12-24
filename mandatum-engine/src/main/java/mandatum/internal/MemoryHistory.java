@@ -127,9 +127,9 @@ class MemoryHistory implements ExchangeHistory {
     }
 
     @Override
-    public List<OrderDetails.Change> events(String participant, long before, int limit) {
+    public List<OrderDetails.Change> events(String participant, String symbol, long before, int limit) {
         return last(eventsByParticipant, participant, Integer.MAX_VALUE).stream()
-            .filter(c -> c.id() < before)
+            .filter(c -> c.id() < before && (symbol == null || c.event().symbol().equals(symbol)))
             .limit(limit)
             .toList();
     }

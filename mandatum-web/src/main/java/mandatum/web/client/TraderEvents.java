@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import tools.jackson.databind.JsonNode;
@@ -19,6 +20,9 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 public class TraderEvents {
+    // The exchange does not take the token any more, e.g. because the user was disabled
+    public record TokenRejected(String token) {}
+
     public interface Listener {
         // Something happened to the trader's orders, or the stream dropped or connected again
         void changed();
@@ -29,6 +33,7 @@ public class TraderEvents {
 
     private final WebProperties properties;
     private final JsonMapper mapper;
+    private final ApplicationEventPublisher events;
     private final HttpClient client = HttpClient.newHttpClient();
     private final Map<String, Followed> followed = new HashMap<>();
 
@@ -67,7 +72,7 @@ public class TraderEvents {
     private Followed start(String token) {
         var f = new Followed();
         // The Open events are the snapshot sent on connect, already covered by the connect itself
-        f.stream = SseStream.follow(client, properties.resolve("/trader/events"), token, f::changed, f::changed, (type, data) -> {
+        f.stream = SseStream.follow(client, properties.resolve("/trader/events"), token, () -> events.publishEvent(new TokenRejected(token)), f::changed, f::changed, (type, data) -> {
                 if (type.equals("Open")) return;
                 f.event(mapper.readTree(data));
                 if (!type.equals("Live")) f.changed();

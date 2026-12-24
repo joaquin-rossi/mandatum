@@ -15,8 +15,9 @@ class EventExchangeView implements Consumer<ExchangeUpdate> {
     }
 
     // symbols: the ones whose creation was already notified
-    void start(Listener<ExchangeEvent> listener, Collection<ExchangeUpdate.SymbolCreated> symbols) {
+    void start(Listener<ExchangeEvent> listener, boolean paused, Collection<ExchangeUpdate.SymbolCreated> symbols) {
         listeners.add(listener);
+        listener.send(new ExchangeEvent.ExchangeStatus(paused));
         for (var s : symbols) {
             listener.send(new ExchangeEvent.SymbolCreated(s.symbol(), s.decimals(), s.currency(), s.paused()));
         }
@@ -28,6 +29,7 @@ class EventExchangeView implements Consumer<ExchangeUpdate> {
             case ExchangeUpdate.SymbolCreated u -> deliver(new ExchangeEvent.SymbolCreated(u.symbol(), u.decimals(), u.currency(), u.paused()));
             case ExchangeUpdate.DecimalsChanged u -> deliver(new ExchangeEvent.DecimalsChanged(u.symbol(), u.decimals()));
             case ExchangeUpdate.CurrencyChanged u -> deliver(new ExchangeEvent.CurrencyChanged(u.symbol(), u.currency()));
+            case ExchangeUpdate.ExchangeStatus u -> deliver(new ExchangeEvent.ExchangeStatus(u.paused()));
             case ExchangeUpdate.PausedChanged u -> deliver(new ExchangeEvent.PausedChanged(u.symbol(), u.paused()));
             default -> {}
         }

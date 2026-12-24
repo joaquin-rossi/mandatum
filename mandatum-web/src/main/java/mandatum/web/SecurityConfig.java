@@ -57,7 +57,7 @@ public class SecurityConfig {
     RequestCache requestCache() {
         var cache = new HttpSessionRequestCache();
         cache.setMatchingRequestParameterName(null);
-        cache.setRequestMatcher(r -> r.getMethod().equals("GET") && r.getServletPath().matches("/|/(market|trading)(/.*)?"));
+        cache.setRequestMatcher(r -> r.getMethod().equals("GET") && r.getServletPath().matches("/|/(market|trading|account)(/.*)?"));
         return cache;
     }
 

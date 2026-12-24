@@ -1,8 +1,11 @@
 package mandatum.web;
 
 import java.io.IOException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.savedrequest.RequestCache;
@@ -13,6 +16,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import mandatum.web.client.MandatumClient;
+import mandatum.web.client.TraderEvents;
 
 import lombok.RequiredArgsConstructor;
 
@@ -26,17 +30,25 @@ public class WebSessions implements HandlerInterceptor, LogoutHandler {
     private final MandatumClient server;
     private final RequestCache requestCache;
     private final ApplicationEventPublisher events;
+    // Of sessions that go on until their next request
+    private final Set<String> rejected = ConcurrentHashMap.newKeySet();
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
         if (request.getUserPrincipal() instanceof Authentication auth
-                && auth.getPrincipal() instanceof WebUser user && user.isExpired()) {
+                && auth.getPrincipal() instanceof WebUser user && (user.isExpired() || rejected.contains(user.getToken()))) {
             end(request, user);
             requestCache.saveRequest(request, response);
             response.sendRedirect(request.getContextPath() + "/login?expired");
             return false;
         }
         return true;
+    }
+
+    @EventListener
+    void rejected(TraderEvents.TokenRejected event) {
+        rejected.add(event.token());
+        events.publishEvent(new Ended(event.token()));
     }
 
     // Spring Security invalidates the session afterwards
@@ -53,7 +65,7 @@ public class WebSessions implements HandlerInterceptor, LogoutHandler {
 
     private void revoke(WebUser user) {
         events.publishEvent(new Ended(user.getToken()));
-        if (user.isExpired()) return;
+        if (user.isExpired() || rejected.remove(user.getToken())) return;
         try {
             server.revoke(user.getToken());
         } catch (RuntimeException e) {

@@ -90,7 +90,7 @@
     </section>
 
     <div class="columns">
-        <section class="panel" data-live="book" th:data-topics="'symbol:' + ${book.symbol}">
+        <section class="panel" data-live="book" th:data-topics="'symbol:' + ${book.symbol} + (${user.trader} ? ',trader' : '')">
             <div class="panel-head">
                 <h2>Order book</h2>
                 <div class="groups" th:if="${view.groups.size() > 1}">Group by
@@ -107,14 +107,14 @@
                 <div class="levels bids">
                     <div class="level head"><span class="total">Total</span><span>Qty</span><span>Bid</span></div>
                     <div class="level" th:each="r : ${view.bids}" th:data-key="${r.price}" th:style="'--bar:' + ${view.bar(r)} + '%'">
-                        <span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="bid" th:text="${@fmt.price(r.price, decimals)}"></span>
+                        <span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><th:block th:replace="~{:: price(${r.price}, 'bid', ${view.ownBids.get(r.price)})}"></th:block>
                     </div>
                     <div th:if="${#lists.isEmpty(view.bids)}" class="empty">No bids</div>
                 </div>
                 <div class="levels asks">
                     <div class="level head"><span>Ask</span><span>Qty</span><span class="total">Total</span></div>
                     <div class="level" th:each="r : ${view.asks}" th:data-key="${r.price}" th:style="'--bar:' + ${view.bar(r)} + '%'">
-                        <span class="ask" th:text="${@fmt.price(r.price, decimals)}"></span><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span>
+                        <th:block th:replace="~{:: price(${r.price}, 'ask', ${view.ownAsks.get(r.price)})}"></th:block><span th:text="${@fmt.number(r.qty)}" th:title="${@fmt.number(r.qty)}"></span><span class="total" th:text="${@fmt.number(r.total)}" th:title="${@fmt.number(r.total)}"></span>
                     </div>
                     <div th:if="${#lists.isEmpty(view.asks)}" class="empty">No asks</div>
                 </div>
@@ -228,5 +228,9 @@
 </main>
 <script th:if="${user.trader}" th:src="@{/js/dialog.js}"></script>
 <script th:if="${user.trader}" th:src="@{/js/order.js}"></script>
+<!-- own: how much of it is the trader's, null if nothing. A click opens the order with that price -->
+<div th:remove="all"><span th:fragment="price(price, side, own)" th:class="${side} + (${own} ? ' own' : '')" th:title="${own} ? 'Yours: ' + ${@fmt.number(own)}"
+    th:with="input=${@fmt.input(price, decimals)},text=${@fmt.price(price, decimals)}"><button th:if="${user.trader}" type="button" class="link" th:data-level="${input}" th:text="${text}">100.00</button><th:block
+    th:unless="${user.trader}" th:text="${text}">100.00</th:block></span></div>
 </body>
 </html>

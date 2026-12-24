@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${account.name})}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('admin', true)}"></header>
+<main class="page" th:with="self=@{/admin/users/{n}(n=${account.name})}">
+    <div class="page-title">
+        <h1><a th:href="@{/admin}" class="crumb">Admin</a> / <span th:text="${account.name}">alice</span></h1>
+        <span class="muted" th:text="${@fmt.roles(account.roles)}">Trader</span>
+        <span th:if="${account.disabled}" class="paused">Disabled</span>
+        <div class="title-actions">
+            <button type="button" data-dialog="new-password" aria-haspopup="dialog">Change password</button>
+            <form th:if="${account.name != user.name}" th:action="${self + '/disabled'}" method="post"
+                  th:data-confirm="${account.disabled} ? null : 'Disable ' + ${account.name} + '? Their sessions end, their API tokens are revoked and their open orders are canceled.'">
+                <input type="hidden" name="disabled" th:value="${!account.disabled}">
+                <button type="submit" th:classappend="${account.disabled} ? '' : 'danger'" th:text="${account.disabled} ? 'Enable' : 'Disable'">Disable</button>
+            </form>
+        </div>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <th:block th:if="${account.roles.contains('TRADER')}" th:insert="~{fragments/lists :: lists(false)}"></th:block>
+
+    <dialog id="new-password" class="dialog" aria-labelledby="password-title">
+        <form th:action="${self + '/password'}" method="post" class="dialog-form">
+            <div class="dialog-title">
+                <h2 id="password-title">Change password</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <label>New password
+                <input type="password" name="password" autocomplete="new-password" required autofocus>
+            </label>
+            <button type="submit" class="primary">Change password</button>
+        </form>
+    </dialog>
+</main>
+<script th:src="@{/js/dialog.js}"></script>
+</body>
+</html>

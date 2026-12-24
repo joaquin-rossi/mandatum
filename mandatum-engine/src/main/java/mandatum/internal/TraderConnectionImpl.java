@@ -7,6 +7,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+import mandatum.CancelReason;
 import mandatum.Order;
 import mandatum.SubmitResult;
 import mandatum.TraderConnection;
@@ -98,19 +99,19 @@ class TraderConnectionImpl implements TraderConnection {
     @Override
     public boolean cancel(String symbol, long orderId) {
         checkOpen();
-        return exchange.cancel(participant, symbol, orderId);
+        return exchange.cancel(participant, symbol, orderId, CancelReason.REQUESTED);
     }
 
     @Override
     public List<Long> cancelAll() {
         checkOpen();
-        return exchange.cancelAll(participant);
+        return exchange.cancelAll(participant, CancelReason.REQUESTED);
     }
 
     @Override
     public List<Long> cancelAll(String symbol) {
         checkOpen();
-        return exchange.cancelAll(participant, symbol);
+        return exchange.cancelAll(participant, symbol, CancelReason.REQUESTED);
     }
 
     @Override

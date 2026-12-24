@@ -26,6 +26,7 @@ import mandatum.ExchangeHistory;
 import mandatum.OrderDetails;
 import mandatum.RejectReason;
 import mandatum.SubmitResult;
+import mandatum.server.OrderRate;
 
 import lombok.RequiredArgsConstructor;
 
@@ -52,12 +53,14 @@ public class OrderController {
 
     private final Exchange exchange;
     private final ExchangeHistory history;
+    private final OrderRate orderRate;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Submit an order", description = "422 if it is rejected")
     public SubmitResponse submit(@RequestBody OrderRequest request, Principal principal) {
         try (var trader = exchange.connectTrader(principal.getName())) {
+            orderRate.count();
             var result = trader.submit(request.symbol(), request.order());
             if (result.rejection() != null) {
                 throw problem(HttpStatus.UNPROCESSABLE_CONTENT, "Order #" + result.orderId() + " rejected: " + describe(result.rejection()));

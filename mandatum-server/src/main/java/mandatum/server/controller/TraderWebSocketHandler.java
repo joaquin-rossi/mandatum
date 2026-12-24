@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -20,10 +21,10 @@ import mandatum.Exchange;
 import mandatum.HistoryGoneException;
 import mandatum.Side;
 import mandatum.TraderConnection;
+import mandatum.server.Connections;
 import mandatum.server.EventJson;
+import mandatum.server.OrderRate;
 import mandatum.server.Outbox;
-import mandatum.server.token.TokenAuthentication;
-import mandatum.server.token.Tokens;
 
 import lombok.RequiredArgsConstructor;
 
@@ -62,11 +63,13 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
 
     private static final String CONNECTION = "connection";
     private static final String OUT = "out";
+    private static final String CLOSED = "closed";
 
     private final Exchange exchange;
     private final JsonMapper mapper;
     private final EventJson json;
-    private final Tokens tokens;
+    private final Connections connections;
+    private final OrderRate orderRate;
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
@@ -76,6 +79,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         var out = new Outbox<Object>(message -> send(session, message), () -> close(session, "Client gone or too slow"));
         session.getAttributes().put(CONNECTION, connection);
         session.getAttributes().put(OUT, out);
+        session.getAttributes().put(CLOSED, connections.openedWebSocket((Authentication) session.getPrincipal(), () -> close(session, "Not signed in any more")));
         try {
             // No command is read until what was missing is sent
             connection.follow(after(session), out.waitingHere()::accept);
@@ -84,10 +88,6 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
             return;
         }
 
-        // A session opened with a token ends with it
-        if (session.getPrincipal() instanceof TokenAuthentication t) {
-            tokens.onEnd(t.token().id(), () -> close(session, "Token expired or revoked"));
-        }
     }
 
     // The id of the last event the client got, null if there is none
@@ -118,6 +118,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         try {
             switch (command) {
                 case Submit s -> {
+                    orderRate.count();
                     var order = new OrderRequest(s.symbol(), s.side(), s.qty(), s.price(), s.canTake(), s.canMake(), s.minFill(), s.expiresAt(), s.trigger()).order();
                     out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order).orderId()));
                 }
@@ -140,6 +141,8 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         if (connection != null) connection.disconnect();
         var out = (Outbox<?>) session.getAttributes().get(OUT);
         if (out != null) out.close();
+        var closed = (Runnable) session.getAttributes().get(CLOSED);
+        if (closed != null) closed.run();
     }
 
     private static void close(WebSocketSession session, String reason) {

@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -30,8 +29,12 @@ import lombok.RequiredArgsConstructor;
 @Component
 @RequiredArgsConstructor
 public class Tokens {
-    // id: the hash of the token's value, which only its owner knows
-    public record Token(String id, String user, List<String> roles, Instant expiresAt) {}
+    // id: the hash of the token's value, which only its owner knows. name: given by its owner, null if it is of a session
+    public record Token(String id, String user, List<String> roles, String name, Instant createdAt, Instant expiresAt) {
+        public boolean isSession() {
+            return name == null;
+        }
+    }
     public record Issued(String value, Token token) {}
 
     private static final int TOKEN_BYTES = 32;
@@ -40,7 +43,7 @@ public class Tokens {
     private final TokenStore store;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Token> tokens = new ConcurrentHashMap<>();
-    private final Map<String, List<Runnable>> onEnd = new ConcurrentHashMap<>();
+    private final Callbacks onEnd = new Callbacks();
     private final ScheduledExecutorService expirer = Executors.newSingleThreadScheduledExecutor(r -> {
         var thread = new Thread(r, "token-expirer");
         thread.setDaemon(true);
@@ -55,10 +58,16 @@ public class Tokens {
     }
 
     public Issued issue(String user, List<String> roles) {
+        return issue(user, roles, null, properties.tokenTtl());
+    }
+
+    // name: null for a session
+    public Issued issue(String user, List<String> roles, String name, Duration ttl) {
         var bytes = new byte[TOKEN_BYTES];
         random.nextBytes(bytes);
         var value = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        var token = new Token(hash(value), user, List.copyOf(roles), Instant.now().plus(properties.tokenTtl()));
+        var now = Instant.now();
+        var token = new Token(hash(value), user, List.copyOf(roles), name, now, now.plus(ttl));
         add(token);
         store.insert(token);
         return new Issued(value, token);
@@ -78,24 +87,19 @@ public class Tokens {
 
     public void revoke(String id) {
         if (tokens.remove(id) != null) store.delete(id);
-        var callbacks = onEnd.remove(id);
-        if (callbacks != null) callbacks.forEach(Runnable::run);
+        onEnd.run(id);
+    }
+
+    public List<Token> of(String user) {
+        return tokens.values().stream().filter(t -> t.user().equals(user)).toList();
     }
 
     // Runs the callback when the token is revoked or expires (immediately if it already ended), unless
     // the returned action is run before
     public Runnable onEnd(String id, Runnable callback) {
-        // Atomic with the removal in revoke(), so no callback is added to a list that already ran
-        onEnd.compute(id, (i, callbacks) -> {
-            if (callbacks == null) callbacks = new CopyOnWriteArrayList<>();
-            callbacks.add(callback);
-            return callbacks;
-        });
+        var takeBack = onEnd.add(id, callback);
         if (!tokens.containsKey(id)) revoke(id);
-        return () -> onEnd.computeIfPresent(id, (i, callbacks) -> {
-            callbacks.remove(callback);
-            return callbacks.isEmpty() ? null : callbacks;
-        });
+        return takeBack;
     }
 
     private static String hash(String value) {

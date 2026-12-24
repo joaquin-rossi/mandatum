@@ -20,11 +20,11 @@
         <!-- When the data is from. live.js keeps it up to date; without scripts there is a button -->
         <div th:if="${live}" class="as-of" data-live="as-of">
             <span th:if="${unavailable}" class="as-of-error" th:title="${unavailable}"><span class="as-of-label">Exchange </span>unavailable</span>
-            <span th:unless="${unavailable}"><span class="as-of-label">As of </span><span class="as-of-time" th:with="now=${@fmt.now()}"><time th:replace="~{fragments/layout :: local-time(${now})}"></time></span></span>
+            <span th:unless="${unavailable}"><span th:if="${exchangePaused}" class="paused" title="It takes no new orders"><span class="as-of-label">Exchange </span>paused</span> <span class="as-of-label">As of </span><span class="as-of-time" th:with="now=${@fmt.now()}"><time th:replace="~{fragments/layout :: local-time(${now})}"></time></span></span>
             <noscript><a href="" class="button">Refresh</a></noscript>
         </div>
         <div class="account">
-            <span class="muted" th:text="${user.name}">alice</span>
+            <a th:href="@{/account}" class="user" th:classappend="${active == 'account'} ? 'active'" th:attrappend="aria-current=${active == 'account'} ? 'page'" th:text="${user.name}" title="Account">alice</a>
             <form th:action="@{/logout}" method="post">
                 <button type="submit" class="link">Sign out</button>
             </form>

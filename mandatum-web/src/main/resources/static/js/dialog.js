@@ -4,6 +4,19 @@ document.addEventListener('click', e => {
     if (id) document.getElementById(id).showModal();
     if (e.target.matches('[data-close]')) e.target.closest('dialog').close();
 });
+document.addEventListener('click', async e => {
+    const { copy } = e.target.dataset;
+    if (!copy) return;
+    const input = document.getElementById(copy);
+    input.select();
+    try {
+        await navigator.clipboard.writeText(input.value);
+    } catch {
+        // Only allowed in localhost or with https
+        document.execCommand('copy');
+    }
+    e.target.textContent = 'Copied';
+});
 for (const dialog of document.querySelectorAll('dialog')) {
     dialog.addEventListener('mousedown', e => {
         if (e.target === dialog) dialog.close();

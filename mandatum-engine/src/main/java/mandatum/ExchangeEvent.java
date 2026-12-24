@@ -1,6 +1,12 @@
 package mandatum;
 
 public sealed interface ExchangeEvent {
+    // The first one of a subscription, and again when it changes
+    public record ExchangeStatus(
+        boolean paused
+    ) implements ExchangeEvent {
+    }
+
     public record SymbolCreated(
         String symbol,
         int decimals,

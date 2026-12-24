@@ -1,6 +1,7 @@
 package mandatum.web.client;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
@@ -10,6 +11,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -32,7 +34,28 @@ public class MandatumClient {
 
     public record SubmitResponse(long orderId, long filled, List<Long> selfTrades) {}
 
-    public record Account(String name, List<String> roles) {}
+    public record Account(String name, List<String> roles, boolean disabled) {}
+
+    public record Day(LocalDate day, long bytes) {}
+
+    public record Status(double ordersPerSecond, int streams, int webSockets, long stateBytes, long freeBytes, List<Day> days) {}
+
+    public record AdminAction(long id, Instant time, String admin, String type, String target, String detail) {}
+
+    public record ApiToken(String id, String name, Instant createdAt, Instant expiresAt) {}
+
+    public record NewApiToken(String id, String name, Instant expiresAt, String token) {}
+
+    // Whose orders, and the token to ask for them: the trader's or that of an admin. path: where they are
+    public record Trader(String token, String path) {
+        public static Trader own(String token) {
+            return new Trader(token, "");
+        }
+
+        public static Trader of(String adminToken, String name) {
+            return new Trader(adminToken, "/admin/users/" + encode(name));
+        }
+    }
 
     // next: where the following page starts, null if there is none
     public record Activity(List<TraderEventLine> lines, Long next) {}
@@ -73,9 +96,13 @@ public class MandatumClient {
 
     public void createSymbol(String token, String symbol, int decimals, String currency, String sign) {
         send(HttpRequest.newBuilder(properties.resolve("/admin/symbols/" + symbol + "?decimals=" + decimals
-                + "&currency=" + URLEncoder.encode(currency, StandardCharsets.UTF_8) + "&sign=" + URLEncoder.encode(sign, StandardCharsets.UTF_8)))
+                + "&currency=" + encode(currency) + "&sign=" + encode(sign)))
             .header("Authorization", bearer(token))
             .POST(HttpRequest.BodyPublishers.noBody()));
+    }
+
+    public void setPaused(String token, boolean paused) {
+        send(json(token, "/admin/exchange", "PATCH", mapper.createObjectNode().put("paused", paused)));
     }
 
     public void setPaused(String token, String symbol, boolean paused) {
@@ -92,20 +119,68 @@ public class MandatumClient {
         send(json(token, "/admin/users", "POST", body));
     }
 
-    public SubmitResponse submit(String token, NewOrder order) {
-        return mapper.readValue(send(json(token, "/orders", "POST", mapper.valueToTree(order))).body(), SubmitResponse.class);
+    public Optional<Account> account(String token, String name) {
+        return get(token, "/admin/users/" + encode(name)).map(body -> mapper.readValue(body, Account.class));
     }
 
-    public void cancel(String token, long orderId) {
-        send(HttpRequest.newBuilder(properties.resolve("/orders/" + orderId))
+    public void setPassword(String token, String name, String password) {
+        send(json(token, "/admin/users/" + encode(name), "PATCH", mapper.createObjectNode().put("password", password)));
+    }
+
+    public void setDisabled(String token, String name, boolean disabled) {
+        send(json(token, "/admin/users/" + encode(name), "PATCH", mapper.createObjectNode().put("disabled", disabled)));
+    }
+
+    public Status status(String token) {
+        return mapper.readValue(get(token, "/admin/status").orElseThrow(), Status.class);
+    }
+
+    // before: null for the newest
+    public List<AdminAction> adminActions(String token, Long before, int limit) {
+        return List.of(mapper.readValue(get(token, "/admin/actions?limit=" + limit + (before == null ? "" : "&before=" + before)).orElseThrow(), AdminAction[].class));
+    }
+
+    // The trades of a day as CSV, to be closed
+    public InputStream trades(String token, LocalDate day) {
+        var response = exchange(HttpRequest.newBuilder(properties.resolve("/admin/trades?day=" + day)).header("Authorization", bearer(token)),
+            HttpResponse.BodyHandlers.ofInputStream());
+        if (response.statusCode() == 200) return response.body();
+        try (var body = response.body()) {
+            check(response.statusCode(), new String(body.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new RequestFailedException("Exchange service unavailable");
+        }
+        throw new RequestFailedException("Unexpected answer: " + response.statusCode());
+    }
+
+    public List<ApiToken> apiTokens(String token) {
+        return List.of(mapper.readValue(get(token, "/auth/tokens").orElseThrow(), ApiToken[].class));
+    }
+
+    public NewApiToken createApiToken(String token, String name, int days) {
+        return mapper.readValue(send(json(token, "/auth/tokens", "POST", mapper.createObjectNode().put("name", name).put("days", days))).body(), NewApiToken.class);
+    }
+
+    public void revokeApiToken(String token, String id) {
+        send(HttpRequest.newBuilder(properties.resolve("/auth/tokens/" + encode(id)))
             .header("Authorization", bearer(token))
             .DELETE());
     }
 
+    public SubmitResponse submit(String token, NewOrder order) {
+        return mapper.readValue(send(json(token, "/orders", "POST", mapper.valueToTree(order))).body(), SubmitResponse.class);
+    }
+
+    public void cancel(Trader trader, long orderId) {
+        send(HttpRequest.newBuilder(properties.resolve(trader.path() + "/orders/" + orderId))
+            .header("Authorization", bearer(trader.token()))
+            .DELETE());
+    }
+
     // symbol: null for every one. Returns how many
-    public int cancelAll(String token, String symbol) {
-        var response = send(HttpRequest.newBuilder(properties.resolve("/orders" + (symbol == null ? "" : "?symbol=" + symbol)))
-            .header("Authorization", bearer(token))
+    public int cancelAll(Trader trader, String symbol) {
+        var response = send(HttpRequest.newBuilder(properties.resolve(trader.path() + "/orders" + (symbol == null ? "" : "?symbol=" + encode(symbol))))
+            .header("Authorization", bearer(trader.token()))
             .DELETE());
         return mapper.readTree(response.body()).get("orderIds").size();
     }
@@ -123,9 +198,9 @@ public class MandatumClient {
             .method(method, HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
     }
 
-    public List<OpenOrder> openOrders(String token) {
+    public List<OpenOrder> openOrders(Trader trader) {
         var orders = new ArrayList<OpenOrder>();
-        for (var o : mapper.readTree(get(token, "/orders").orElseThrow())) {
+        for (var o : mapper.readTree(get(trader.token(), trader.path() + "/orders").orElseThrow())) {
             var order = o.get("order");
             orders.add(new OpenOrder(o.get("symbol").asString(), o.get("orderId").asLong(), order.get("side").asString(),
                 order.get("price").isNull() ? null : order.get("price").asLong(), order.get("qty").asLong(), !order.get("trigger").isNull()));
@@ -133,8 +208,8 @@ public class MandatumClient {
         return orders;
     }
 
-    public List<Position> positions(String token) {
-        return List.of(mapper.readValue(get(token, "/positions").orElseThrow(), Position[].class));
+    public List<Position> positions(Trader trader) {
+        return List.of(mapper.readValue(get(trader.token(), trader.path() + "/positions").orElseThrow(), Position[].class));
     }
 
     public Optional<OrderInfo> order(String token, long orderId) {
@@ -157,12 +232,12 @@ public class MandatumClient {
             .orElse(List.of());
     }
 
-    // before: where the page starts, null for the newest events. Many of them may be few lines, so they are
+    // symbol: null for every one; before: where the page starts, null for the newest events. Many of them may be few lines, so they are
     // read until the page is full; not all, or the trades of a huge order would take too long.
-    public Activity activity(String token, Long before, int maxLines) {
+    public Activity activity(Trader trader, String symbol, Long before, int maxLines) {
         var lines = new EventLines(maxLines);
         for (int i = 0; i < MAX_ACTIVITY_READS; i++) {
-            var changes = mapper.readTree(get(token, "/activity?limit=" + ACTIVITY_READ + (before == null ? "" : "&before=" + before)).orElseThrow());
+            var changes = mapper.readTree(get(trader.token(), trader.path() + "/activity?limit=" + ACTIVITY_READ + (symbol == null ? "" : "&symbol=" + encode(symbol)) + (before == null ? "" : "&before=" + before)).orElseThrow());
             for (var change : changes) {
                 if (!lines.add(change)) return new Activity(lines.lines(), before);
                 before = change.get("id").asLong();
@@ -196,15 +271,24 @@ public class MandatumClient {
         return "Bearer " + token;
     }
 
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
     private static String basicAuth(String user, String password) {
         var credentials = (user + ":" + password).getBytes(StandardCharsets.UTF_8);
         return "Basic " + Base64.getEncoder().encodeToString(credentials);
     }
 
     private HttpResponse<String> send(HttpRequest.Builder request) {
-        HttpResponse<String> response;
+        var response = exchange(request, HttpResponse.BodyHandlers.ofString());
+        check(response.statusCode(), response.body());
+        return response;
+    }
+
+    private <T> HttpResponse<T> exchange(HttpRequest.Builder request, HttpResponse.BodyHandler<T> handler) {
         try {
-            response = client.send(request.timeout(TIMEOUT).build(), HttpResponse.BodyHandlers.ofString());
+            return client.send(request.timeout(TIMEOUT).build(), handler);
         } catch (HttpConnectTimeoutException e) {
             throw new RequestFailedException("Exchange service unavailable");
         } catch (HttpTimeoutException e) {
@@ -216,12 +300,13 @@ public class MandatumClient {
             Thread.currentThread().interrupt();
             throw new RequestFailedException("Interrupted");
         }
+    }
 
-        if (response.statusCode() == 401) throw new UnauthorizedException();
-        if (response.statusCode() == 403) throw new RequestFailedException("Not allowed");
-        if (response.statusCode() == 404) throw new NotFoundException(detail(response.body()));
-        if (response.statusCode() >= 400) throw new RequestFailedException(detail(response.body()));
-        return response;
+    private void check(int status, String body) {
+        if (status == 401) throw new UnauthorizedException();
+        if (status == 403) throw new RequestFailedException("Not allowed");
+        if (status == 404) throw new NotFoundException(detail(body));
+        if (status >= 400) throw new RequestFailedException(detail(body));
     }
 
     private String detail(String body) {

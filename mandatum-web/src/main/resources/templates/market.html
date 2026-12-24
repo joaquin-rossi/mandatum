@@ -9,6 +9,15 @@
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
 
+    <form class="market-tools" method="get" th:action="@{/}" role="search" data-swap="page">
+        <input type="search" name="q" th:value="${q}" placeholder="Symbol" aria-label="Search symbols" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <!-- Where there is no header to click on -->
+        <select name="sort" aria-label="Sort by">
+            <option th:each="o : ${ {'symbol', '-change', 'change', '-volume', '-turnover'} }" th:value="${o}" th:selected="${o == sort.param}"
+                    th:text="${@fmt.sort(o)}">Symbol</option>
+        </select>
+        <noscript><button type="submit">Search</button></noscript>
+    </form>
     <section class="panel" data-live="market" data-topics="market" data-timed="60">
         <div th:if="${pager.needed}" class="panel-head list-head">
             <h2>Symbols</h2>
@@ -17,12 +26,12 @@
         <table class="data market">
             <thead>
             <tr>
-                <th>Symbol</th>
+                <th th:replace="~{:: sortable('SYMBOL', 'Symbol', '')}"></th>
                 <th class="num">Last</th>
-                <th class="num">24h change</th>
+                <th th:replace="~{:: sortable('CHANGE', '24h change', 'num')}"></th>
                 <th class="wide">Last 24 hours</th>
-                <th class="num wide">24h volume</th>
-                <th class="num wide turnover">24h turnover</th>
+                <th th:replace="~{:: sortable('VOLUME', '24h volume', 'num wide')}"></th>
+                <th th:replace="~{:: sortable('TURNOVER', '24h turnover', 'num wide turnover')}"></th>
                 <th class="num wide qty">Bid qty</th>
                 <th class="num">Bid</th>
                 <th class="num wide qty">Ask qty</th>
@@ -43,11 +52,15 @@
                 <td class="num" data-label="Ask" th:classappend="${s.bestAsk} ? 'ask'" th:text="${@fmt.money(s.symbol, s.bestAsk?.price)}"></td>
             </tr>
             <tr th:if="${#lists.isEmpty(rows)}">
-                <td colspan="10" class="empty">No symbols listed.</td>
+                <td colspan="10" class="empty" th:text="${#strings.isEmpty(q)} ? 'No symbols' : 'No symbols found'">No symbols</td>
             </tr>
             </tbody>
         </table>
     </section>
 </main>
+<table th:remove="all"><tr>
+    <th th:fragment="sortable(column, name, css)" th:class="${css}" th:aria-sort="${sort.direction(column)}"><a data-swap
+        th:href="@{${sortUrl}(sort=${sort.next(column)})}" th:text="${name}">24h change</a></th>
+</tr></table>
 </body>
 </html>

@@ -11,8 +11,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import mandatum.EventSubscription;
-import mandatum.server.token.TokenAuthentication;
-import mandatum.server.token.Tokens;
 
 import lombok.RequiredArgsConstructor;
 
@@ -22,7 +20,7 @@ public final class Sse<E> implements Consumer<E> {
     @Component
     @RequiredArgsConstructor
     public static class Streams {
-        private final Tokens tokens;
+        private final Connections connections;
 
         public <E> SseEmitter open(Authentication authentication, Function<Sse<E>, EventSubscription> subscribe) {
             return open(authentication, event -> SseEmitter.event().name(event.getClass().getSimpleName()).data(event), subscribe);
@@ -32,10 +30,8 @@ public final class Sse<E> implements Consumer<E> {
             var sse = new Sse<E>(format);
             sse.open();
             sse.closeWith(subscribe.apply(sse)::disconnect);
-            if (authentication instanceof TokenAuthentication t) {
-                // In another thread: ending the response may wait for a slow client
-                sse.closeWith(tokens.onEnd(t.token().id(), () -> Thread.startVirtualThread(sse::end)));
-            }
+            // In another thread: ending the response may wait for a slow client
+            sse.closeWith(connections.openedStream(authentication, () -> Thread.startVirtualThread(sse::end)));
             return sse.emitter;
         }
     }

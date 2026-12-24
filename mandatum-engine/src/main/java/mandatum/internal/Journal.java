@@ -11,14 +11,14 @@ import mandatum.ExchangeHistory;
 // Records what happens in the exchange, so it can go on after a restart. Nothing is made
 // known before it is recorded: what follows each entry (telling the listeners) runs afterwards.
 interface Journal extends AutoCloseable {
-    // The events of one operation, which are recovered all together or not at all; or a change to a symbol, null if there is none
-    record Entry(Instant time, ExchangeUpdate symbol, List<BookEvent> events) {}
+    // The events of one operation, which are recovered all together or not at all; or a change to the exchange or a symbol, null if there is none
+    record Entry(Instant time, ExchangeUpdate update, List<BookEvent> events) {}
 
-    // What the exchange needs to go on: the symbols and open orders, each in their original order, the prices of the last
+    // What the exchange needs to go on: whether it is paused, the symbols and open orders, each in their original order, the prices of the last
     // trades, and the next ids
-    record State(List<ExchangeUpdate.SymbolCreated> symbols, Map<String, Long> lastPrices, List<BookEvent.Opened> openOrders,
+    record State(boolean paused, List<ExchangeUpdate.SymbolCreated> symbols, Map<String, Long> lastPrices, List<BookEvent.Opened> openOrders,
                  long nextOrderId, long nextTradeId) {
-        static final State EMPTY = new State(List.of(), Map.of(), List.of(), 0, 0);
+        static final State EMPTY = new State(false, List.of(), Map.of(), List.of(), 0, 0);
     }
 
     State recovered();

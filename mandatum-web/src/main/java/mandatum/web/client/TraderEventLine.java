@@ -56,6 +56,7 @@ public record TraderEventLine(Instant time, String type, String label, String sy
 
     static String because(String reason) {
         return switch (reason) {
+            case "BY_EXCHANGE" -> ", by the exchange";
             case "SELF_TRADE" -> ", to avoid trading with your own newer order";
             case "CANNOT_MAKE" -> ", as it could not stay on the book";
             case "EXPIRED" -> ", as it expired";

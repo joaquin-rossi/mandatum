@@ -44,6 +44,7 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     private static final String CANDLES = "SELECT * FROM candle WHERE symbol = ? AND minute >= ? ORDER BY minute";
     // With the column that has the participant
     private static final String EVENTS = "WHERE %s = (SELECT id FROM name WHERE name = ?) AND seq < ? ORDER BY seq DESC LIMIT ?";
+    private static final String SYMBOL_EVENTS = EVENTS.replace("ORDER BY", "AND symbol = (SELECT id FROM name WHERE name = ?) ORDER BY");
     private static final String EVENTS_AFTER = "WHERE %s = (SELECT id FROM name WHERE name = ?) AND seq > ? AND seq <= ? ORDER BY seq LIMIT ?";
 
     private record Source(String select, String participant, HistoryTables.RowReader reader) {}
@@ -157,13 +158,14 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
     }
 
     @Override
-    public List<OrderDetails.Change> events(String participant, long before, int limit) {
+    public List<OrderDetails.Change> events(String participant, String symbol, long before, int limit) {
         long end = Math.min(before, lastSeq() + 1);
         var changes = new ArrayList<OrderDetails.Change>();
         for (var day : days.before(end)) {
             int missing = limit - changes.size();
             if (missing == 0) break;
-            merged(day, EVENTS, missing, participant, end).descendingMap().values().stream()
+            var events = symbol == null ? merged(day, EVENTS, missing, participant, end) : merged(day, SYMBOL_EVENTS, missing, participant, end, symbol);
+            events.descendingMap().values().stream()
                 .flatMap(r -> changes(r, participant).reversed().stream())
                 .limit(missing)
                 .forEach(changes::add);

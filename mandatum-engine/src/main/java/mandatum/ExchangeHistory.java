@@ -33,7 +33,12 @@ public interface ExchangeHistory {
     }
 
     // Those with an id before the given one, to go on from the last of another call
-    List<OrderDetails.Change> events(String participant, long before, int limit);
+    default List<OrderDetails.Change> events(String participant, long before, int limit) {
+        return events(participant, null, before, limit);
+    }
+
+    // symbol: null for every one
+    List<OrderDetails.Change> events(String participant, String symbol, long before, int limit);
 
     // Those with an id after the given one, oldest first. Fails if there is no such event (IllegalArgumentException),
     // or some could be missing because their day was deleted (HistoryGoneException).

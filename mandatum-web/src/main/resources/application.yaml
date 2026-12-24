@@ -26,3 +26,5 @@ logging:
 mandatum:
   server:
     url: http://localhost:8080
+    # For the links to it
+    public-url: http://localhost:8080

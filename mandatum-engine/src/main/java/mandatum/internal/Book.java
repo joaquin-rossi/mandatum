@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
@@ -50,6 +51,7 @@ class Book {
 
     private final String symbol;
     private final LongSupplier tradeIds;
+    private final BooleanSupplier exchangePaused;
     // Gets the events of each operation together; the result completes when they are recorded
     private final Function<List<BookEvent>, CompletableFuture<Void>> listener;
 
@@ -68,11 +70,7 @@ class Book {
 
     public synchronized Submission submit(String owner, long orderId, Order order, Instant now) {
         expire(now);
-        RejectReason rejection = null;
-        if (paused) rejection = RejectReason.SYMBOL_PAUSED;
-        else if (order.expiresAt() != null && !order.expiresAt().isAfter(now)) rejection = RejectReason.EXPIRED;
-        else if (order.trigger() == null && wouldTake(order)) rejection = RejectReason.WOULD_TAKE;
-        else if (order.trigger() == null && !fillsMinimum(owner, order)) rejection = RejectReason.MIN_FILL;
+        var rejection = rejection(owner, order, now);
         if (rejection != null) {
             return new Submission(rejection, 0, List.of(), listener.apply(List.of(new BookEvent.Rejected(symbol, owner, orderId, order, rejection))));
         }
@@ -98,7 +96,8 @@ class Book {
             var reduced = qty == order.getRemaining() ? listener.apply(List.of()) : reduce(order, qty);
             return new Submission(null, 0, List.of(), reduced);
         }
-        if (paused) return rejectReplace(owner, orderId, newQty, newPrice, RejectReason.SYMBOL_PAUSED);
+        var pause = pause();
+        if (pause != null) return rejectReplace(owner, orderId, newQty, newPrice, pause);
         var terms = order.terms(qty, price);
         if (!order.isWaiting() && wouldTake(terms)) return rejectReplace(owner, orderId, newQty, newPrice, RejectReason.WOULD_TAKE);
 
@@ -108,6 +107,21 @@ class Book {
         if (order.isWaiting()) open(operation, new BookOrder(owner, orderId, terms));
         else enter(operation, owner, orderId, terms);
         return finish(operation);
+    }
+
+    // Null if it is accepted
+    private RejectReason rejection(String owner, Order order, Instant now) {
+        var pause = pause();
+        if (pause != null) return pause;
+        if (order.expiresAt() != null && !order.expiresAt().isAfter(now)) return RejectReason.EXPIRED;
+        if (order.trigger() != null) return null;
+        if (wouldTake(order)) return RejectReason.WOULD_TAKE;
+        return fillsMinimum(owner, order) ? null : RejectReason.MIN_FILL;
+    }
+
+    // Null if orders can enter
+    private RejectReason pause() {
+        return exchangePaused.getAsBoolean() ? RejectReason.EXCHANGE_PAUSED : paused ? RejectReason.SYMBOL_PAUSED : null;
     }
 
     private Submission rejectReplace(String owner, long orderId, Long newQty, Long newPrice, RejectReason reason) {
@@ -226,18 +240,20 @@ class Book {
         return recorded;
     }
 
-    public synchronized Result cancel(String owner, long orderId) {
+    public synchronized Result cancel(String owner, long orderId, CancelReason reason) {
         BookOrder order = orders.get(orderId);
         if (order == null || !order.getOwner().equals(owner)) {
+            // It is only told to the owner, who did not ask for it
+            if (reason != CancelReason.REQUESTED) return new Result(false, listener.apply(List.of()));
             return new Result(false, listener.apply(List.of(new BookEvent.CancelRejected(symbol, owner, orderId, RejectReason.UNKNOWN_ORDER))));
         }
-        return new Result(true, cancel(List.of(order), CancelReason.REQUESTED));
+        return new Result(true, cancel(List.of(order), reason));
     }
 
     // As one operation
-    public synchronized Cancellation cancelAll(String owner) {
+    public synchronized Cancellation cancelAll(String owner, CancelReason reason) {
         var own = ordersOf(owner);
-        return new Cancellation(own.stream().map(BookOrder::getOrderId).toList(), cancel(own, CancelReason.REQUESTED));
+        return new Cancellation(own.stream().map(BookOrder::getOrderId).toList(), cancel(own, reason));
     }
 
     private CompletableFuture<Void> cancel(List<BookOrder> canceled, CancelReason reason) {

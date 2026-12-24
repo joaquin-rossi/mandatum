@@ -23,8 +23,8 @@ final class SseStream implements AutoCloseable {
     // Only used by the thread
     private String lastId;
 
-    // token: null for what is public. onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
-    private SseStream(HttpClient client, URI uri, String token, Runnable onConnect, Runnable onDisconnect,
+    // token: null for what is public. onRejected: the token is not valid any more, and the stream ends. onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
+    private SseStream(HttpClient client, URI uri, String token, Runnable onRejected, Runnable onConnect, Runnable onDisconnect,
                       BiConsumer<String, String> onEvent) {
         thread = Thread.ofVirtual().name("sse " + uri.getPath()).unstarted(() -> {
             while (!closed) {
@@ -41,6 +41,10 @@ final class SseStream implements AutoCloseable {
                     if (response.statusCode() == 200) {
                         onConnect.run();
                         read(response.body(), onEvent);
+                    } else if (response.statusCode() == 401 && token != null) {
+                        response.body().close();
+                        onRejected.run();
+                        return;
                     } else {
                         log.warn("{} answered {}", uri, response.statusCode());
                         response.body().close();
@@ -63,9 +67,13 @@ final class SseStream implements AutoCloseable {
         });
     }
 
-    static SseStream follow(HttpClient client, URI uri, String token, Runnable onConnect, Runnable onDisconnect,
+    static SseStream follow(HttpClient client, URI uri, Runnable onConnect, Runnable onDisconnect, BiConsumer<String, String> onEvent) {
+        return follow(client, uri, null, null, onConnect, onDisconnect, onEvent);
+    }
+
+    static SseStream follow(HttpClient client, URI uri, String token, Runnable onRejected, Runnable onConnect, Runnable onDisconnect,
                             BiConsumer<String, String> onEvent) {
-        var stream = new SseStream(client, uri, token, onConnect, onDisconnect, onEvent);
+        var stream = new SseStream(client, uri, token, onRejected, onConnect, onDisconnect, onEvent);
         stream.thread.start();
         return stream;
     }

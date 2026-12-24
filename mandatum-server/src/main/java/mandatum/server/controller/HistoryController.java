@@ -88,14 +88,14 @@ public class HistoryController {
 
     @GetMapping("/activity")
     @Operation(summary = "The user's own events", description = """
-        Newest first, those before the one with the given id. With after, oldest first and those after it: 400 if there
+        Newest first, those before the one with the given id, in a symbol or in all of them. With after, oldest first and those after it: 400 if there
         is no such event, 410 if its day was deleted.""")
     public List<ChangeResponse> activity(@RequestParam(defaultValue = "50") int limit, @RequestParam(required = false) Long before,
-                                         @RequestParam(required = false) Long after, Principal principal) {
-        if (before != null && after != null) throw new IllegalArgumentException("before and after cannot be together");
+                                         @RequestParam(required = false) Long after, @RequestParam(required = false) String symbol, Principal principal) {
+        if (after != null && (before != null || symbol != null)) throw new IllegalArgumentException("after goes alone");
         int max = Math.clamp(limit, 1, MAX_LIMIT);
         if (after != null) return responses(history.eventsAfter(principal.getName(), after, max));
-        return responses(history.events(principal.getName(), before == null ? Long.MAX_VALUE : before, max));
+        return responses(history.events(principal.getName(), symbol, before == null ? Long.MAX_VALUE : before, max));
     }
 
     private OrderResponse response(OrderDetails o) {

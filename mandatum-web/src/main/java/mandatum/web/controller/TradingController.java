@@ -3,11 +3,7 @@ package mandatum.web.controller;
 import java.io.Serializable;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -23,13 +19,9 @@ import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
 import mandatum.web.client.MarketData;
 import mandatum.web.client.NewOrder;
-import mandatum.web.client.OpenOrder;
 import mandatum.web.client.OrderInfo;
-import mandatum.web.client.Position;
 import mandatum.web.view.Format;
 import mandatum.web.view.OrderEstimate;
-import mandatum.web.view.Pager;
-import mandatum.web.view.PositionRow;
 import mandatum.web.view.Tone;
 import mandatum.web.view.Unit;
 
@@ -79,54 +71,15 @@ public class TradingController {
     }
 
     private static final String UNAVAILABLE = "Exchange unavailable";
-    private static final int POSITIONS_PAGE = 10, ORDERS_PAGE = 10, ACTIVITY_PAGE = 10;
 
     private final MandatumClient client;
     private final MarketData market;
+    private final TraderLists lists;
 
-    // Also shown when the exchange is down, to say so.
-    // activity: where each page after the first one starts, up to the current one. So a page is always the same,
-    // whatever happens afterwards, and it is known which one is before it.
     @GetMapping
-    String trading(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "1") int positions,
-                   @RequestParam(defaultValue = "1") int orders, @RequestParam(defaultValue = "") List<Long> activity, Model model) {
-        List<Position> held = List.of();
-        List<OpenOrder> openOrders = List.of();
-        var events = new MandatumClient.Activity(List.of(), null);
-        String unavailable = null;
-        try {
-            held = client.positions(user.getToken());
-            openOrders = client.openOrders(user.getToken()).stream().sorted(Comparator.comparingLong(OpenOrder::orderId).reversed()).toList();
-            events = client.activity(user.getToken(), activity.isEmpty() ? null : activity.getLast(), ACTIVITY_PAGE);
-        } catch (MandatumClient.RequestFailedException e) {
-            unavailable = e.getMessage();
-        }
-        var positionsPage = Pager.of(PositionRow.of(held, openOrders), positions, POSITIONS_PAGE, p -> url(p, orders, activity));
-        int positionsShown = positionsPage.pager().page();
-        var page = Pager.of(openOrders, orders, ORDERS_PAGE, p -> url(positionsShown, p, activity));
-        int shown = page.pager().page();
-        model.addAttribute("positions", positionsPage.items());
-        model.addAttribute("positionsPager", positionsPage.pager());
-        model.addAttribute("openCount", (long) openOrders.size());
-        model.addAttribute("openOrders", page.items());
-        model.addAttribute("ordersPager", page.pager());
-        // Where a cancel goes back to
-        model.addAttribute("ordersUrl", url(positionsShown, shown, List.of()));
-        model.addAttribute("activity", events.lines());
-        model.addAttribute("activityPager", new Pager(activity.size() + 1, null,
-            activity.isEmpty() ? null : url(positionsShown, shown, activity.subList(0, activity.size() - 1)),
-            events.next() == null ? null : url(positionsShown, shown, Stream.concat(activity.stream(), Stream.of(events.next())).toList())));
-        model.addAttribute("activityFirst", !activity.isEmpty());
-        model.addAttribute("unavailable", unavailable);
+    String trading(@AuthenticationPrincipal WebUser user, TraderLists.At at, Model model) {
+        lists.add(model, "/trading", MandatumClient.Trader.own(user.getToken()), at);
         return "trading";
-    }
-
-    private static String url(int positions, int orders, List<Long> activity) {
-        var params = new ArrayList<String>();
-        if (positions > 1) params.add("positions=" + positions);
-        if (orders > 1) params.add("orders=" + orders);
-        if (!activity.isEmpty()) params.add("activity=" + activity.stream().map(String::valueOf).collect(Collectors.joining(",")));
-        return "/trading" + (params.isEmpty() ? "" : "?" + String.join("&", params));
     }
 
     @PostMapping("/orders")
@@ -154,10 +107,10 @@ public class TradingController {
         if (book.isPresent() && (input.price() != null || !input.canMake())) {
             try {
                 var last = book.get().lastTrade() == null ? null : book.get().lastTrade().price();
-                var own = client.openOrders(user.getToken()).stream().filter(o -> o.symbol().equals(symbol)).toList();
+                var own = client.openOrders(MandatumClient.Trader.own(user.getToken())).stream().filter(o -> o.symbol().equals(symbol)).toList();
                 var estimate = OrderEstimate.of(book.get().depth(), last, own, input.order(symbol, book.get().decimals()));
                 model.addAttribute("estimate", estimate);
-                model.addAttribute("blocked", market.unavailable() != null ? UNAVAILABLE : book.get().paused() ? "The symbol is paused"
+                model.addAttribute("blocked", market.unavailable() != null ? UNAVAILABLE : market.paused() ? "The exchange is paused" : book.get().paused() ? "The symbol is paused"
                     : estimate.refusal() == null ? null : estimate.refusal().startsWith("Rejected") ? "It would be rejected" : "It would be canceled");
                 model.addAttribute("unit", book.get().unit());
             } catch (MandatumClient.RequestFailedException e) {
@@ -179,7 +132,7 @@ public class TradingController {
     String cancel(@AuthenticationPrincipal WebUser user, @PathVariable long orderId,
                   @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
-            client.cancel(user.getToken(), orderId);
+            client.cancel(MandatumClient.Trader.own(user.getToken()), orderId);
             redirect.addFlashAttribute("notice", new OrderNotice(Tone.INFO, "", orderId, " canceled"));
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("notice", new OrderNotice(Tone.ERROR, "", orderId, " not canceled. " + e.getMessage()));
@@ -192,12 +145,16 @@ public class TradingController {
     String cancelAll(@AuthenticationPrincipal WebUser user, @RequestParam(required = false) String symbol,
                      @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
-            int canceled = client.cancelAll(user.getToken(), symbol);
-            redirect.addFlashAttribute("message", canceled == 1 ? "1 order canceled" : Format.number((long) canceled) + " orders canceled");
+            int canceled = client.cancelAll(MandatumClient.Trader.own(user.getToken()), symbol);
+            redirect.addFlashAttribute("message", canceled(canceled));
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("error", "Orders not canceled. " + e.getMessage());
         }
         return "redirect:" + safe(back);
+    }
+
+    static String canceled(int count) {
+        return count == 1 ? "1 order canceled" : Format.number((long) count) + " orders canceled";
     }
 
     // qty, price: missing for what does not change

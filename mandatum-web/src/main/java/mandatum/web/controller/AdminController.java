@@ -1,8 +1,12 @@
 package mandatum.web.controller;
 
-import java.util.ArrayList;
+import java.io.IOException;
+import java.time.LocalDate;
 import java.util.List;
 
+import jakarta.servlet.http.HttpServletResponse;
+
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -24,38 +28,82 @@ import lombok.RequiredArgsConstructor;
 @RequestMapping("/admin")
 @RequiredArgsConstructor
 public class AdminController {
-    private static final int SYMBOLS_PAGE = 20, USERS_PAGE = 20;
+    private static final int SYMBOLS_PAGE = 20, USERS_PAGE = 20, DAYS_PAGE = 10, ACTIONS_PAGE = 10;
 
     private final MandatumClient server;
     private final MarketData market;
 
+    // The parameters of the page; actions: where each of its pages starts
+    record At(Integer symbols, Integer users, Integer days, List<Long> actions) {
+        At {
+            if (symbols == null) symbols = 1;
+            if (users == null) users = 1;
+            if (days == null) days = 1;
+            if (actions == null) actions = List.of();
+        }
+
+        String url() {
+            return Pager.url("/admin", Pager.param("symbols", symbols), Pager.param("users", users), Pager.param("days", days), Pager.param("actions", actions));
+        }
+    }
+
     // Also shown when the exchange is down, to say so
     @GetMapping
-    String admin(@AuthenticationPrincipal WebUser user, @RequestParam(defaultValue = "1") int symbols, @RequestParam(defaultValue = "1") int users, Model model) {
+    String admin(@AuthenticationPrincipal WebUser user, At at, Model model) {
         List<MandatumClient.Account> accounts = List.of();
+        List<MandatumClient.AdminAction> actions = List.of();
+        MandatumClient.Status status = null;
         var unavailable = market.unavailable();
         try {
             accounts = server.accounts(user.getToken());
+            status = server.status(user.getToken());
+            // One more, to know if there is another page
+            actions = server.adminActions(user.getToken(), at.actions().isEmpty() ? null : at.actions().getLast(), ACTIONS_PAGE + 1);
         } catch (MandatumClient.RequestFailedException e) {
             unavailable = e.getMessage();
         }
-        var symbolsPage = Pager.of(List.copyOf(market.books()), symbols, SYMBOLS_PAGE, p -> url(p, users));
-        int shown = symbolsPage.pager().page();
-        var usersPage = Pager.of(accounts, users, USERS_PAGE, p -> url(shown, p));
+        var symbolsPage = Pager.of(List.copyOf(market.books()), at.symbols(), SYMBOLS_PAGE, p -> new At(p, at.users(), at.days(), at.actions()).url());
+        var usersPage = Pager.of(accounts, at.users(), USERS_PAGE, p -> new At(at.symbols(), p, at.days(), at.actions()).url());
+        var daysPage = Pager.of(status == null ? List.<MandatumClient.Day>of() : status.days(), at.days(), DAYS_PAGE, p -> new At(at.symbols(), at.users(), p, at.actions()).url());
+        var shown = actions.stream().limit(ACTIONS_PAGE).toList();
         model.addAttribute("symbols", symbolsPage.items());
         model.addAttribute("symbolsPager", symbolsPage.pager());
         model.addAttribute("users", usersPage.items());
         model.addAttribute("usersPager", usersPage.pager());
-        model.addAttribute("url", url(shown, usersPage.pager().page()));
+        model.addAttribute("status", status);
+        model.addAttribute("days", daysPage.items());
+        model.addAttribute("daysPager", daysPage.pager());
+        model.addAttribute("actions", shown);
+        model.addAttribute("actionsPager", Pager.of(at.actions(), actions.size() > ACTIONS_PAGE ? shown.getLast().id() : null,
+            a -> new At(at.symbols(), at.users(), at.days(), a).url()));
+        model.addAttribute("url", new At(at.symbols(), at.users(), at.days(), List.of()).url());
         model.addAttribute("unavailable", unavailable);
         return "admin";
     }
 
-    private static String url(int symbols, int users) {
-        var params = new ArrayList<String>();
-        if (symbols > 1) params.add("symbols=" + symbols);
-        if (users > 1) params.add("users=" + users);
-        return "/admin" + (params.isEmpty() ? "" : "?" + String.join("&", params));
+    @PostMapping("/exchange/paused")
+    String setPaused(@AuthenticationPrincipal WebUser user, @RequestParam boolean paused, @RequestParam(defaultValue = "/admin") String back, RedirectAttributes redirect) {
+        try {
+            server.setPaused(user.getToken(), paused);
+            redirect.addFlashAttribute("message", paused ? "Exchange paused" : "Exchange resumed");
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+        }
+        return "redirect:" + TradingController.safe(back);
+    }
+
+    // Null once the file is sent
+    @GetMapping("/trades")
+    String trades(@AuthenticationPrincipal WebUser user, @RequestParam LocalDate day, HttpServletResponse response, RedirectAttributes redirect) throws IOException {
+        try (var trades = server.trades(user.getToken(), day)) {
+            response.setContentType("text/csv;charset=UTF-8");
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=trades-" + day + ".csv");
+            trades.transferTo(response.getOutputStream());
+            return null;
+        } catch (MandatumClient.RequestFailedException e) {
+            redirect.addFlashAttribute("error", e.getMessage());
+            return "redirect:/admin";
+        }
     }
 
     @PostMapping("/symbols")

@@ -29,7 +29,7 @@ class BookTest {
 
     private final List<BookEvent> events = new ArrayList<>();
     private final AtomicLong tradeIds = new AtomicLong();
-    private final Book book = new Book("SPY", tradeIds::getAndIncrement, operation -> {
+    private final Book book = new Book("SPY", tradeIds::getAndIncrement, () -> false, operation -> {
         events.clear();
         events.addAll(operation);
         return CompletableFuture.completedFuture(null);
@@ -65,7 +65,7 @@ class BookTest {
         submit("bob", BUY, 99, 5);
         long c = submit("alice", SELL, 101, 3);
 
-        assertEquals(List.of(a, b, c), book.cancelAll("alice").orderIds());
+        assertEquals(List.of(a, b, c), book.cancelAll("alice", CancelReason.REQUESTED).orderIds());
         assertEquals(List.of(
             new BookEvent.Canceled("SPY", "alice", a, 1, CancelReason.REQUESTED, true),
             new BookEvent.Canceled("SPY", "alice", b, 2, CancelReason.REQUESTED, true),
@@ -153,7 +153,7 @@ class BookTest {
     void cancelRemovesTheOrder() {
         long id = submit("alice", BUY, 100, 5);
 
-        assertTrue(book.cancel("alice", id).ok());
+        assertTrue(book.cancel("alice", id, CancelReason.REQUESTED).ok());
         assertEquals(List.of(
             new BookEvent.Canceled("SPY", "alice", id, 5, CancelReason.REQUESTED, true),
             new BookEvent.LevelChanged("SPY", BUY, 100, 0, null, null)
@@ -165,7 +165,7 @@ class BookTest {
     void someoneElsesOrderLooksUnknown() {
         long id = submit("alice", BUY, 100, 5);
 
-        assertFalse(book.cancel("bob", id).ok());
+        assertFalse(book.cancel("bob", id, CancelReason.REQUESTED).ok());
         assertEquals(List.of(new BookEvent.CancelRejected("SPY", "bob", id, RejectReason.UNKNOWN_ORDER)), events);
         assertFalse(book.reduce("bob", id, 1).ok());
         assertEquals(List.of(new BookEvent.ReduceRejected("SPY", "bob", id, 1, RejectReason.UNKNOWN_ORDER)), events);
@@ -177,7 +177,7 @@ class BookTest {
         long id = submit("alice", BUY, 100, 5);
         submit("bob", SELL, 100, 5);
 
-        assertFalse(book.cancel("alice", id).ok());
+        assertFalse(book.cancel("alice", id, CancelReason.REQUESTED).ok());
     }
 
     @Test
@@ -346,7 +346,7 @@ class BookTest {
         assertEquals(List.of(
             new BookEvent.Canceled("SPY", "alice", 1, 3, CancelReason.EXPIRED, true),
             new BookEvent.LevelChanged("SPY", SELL, 100, 0, null, null)), events);
-        assertFalse(book.cancel("alice", 1).ok());
+        assertFalse(book.cancel("alice", 1, CancelReason.REQUESTED).ok());
     }
 
     @Test
@@ -454,7 +454,7 @@ class BookTest {
         assertEquals(new Order(BUY, 7, 106L, true, true, 3, NOW.plusSeconds(1), new Trigger(102L, null)), book.openOrders("alice").getFirst().order());
 
         submit("alice", 51, waiting(BUY, 105L, 5, 102L, null));
-        assertEquals(List.of(50L, 51L), book.cancelAll("alice").orderIds());
+        assertEquals(List.of(50L, 51L), book.cancelAll("alice", CancelReason.REQUESTED).orderIds());
         submit("alice", 52, new Order(BUY, 9, null, true, false, 0, NOW.plusSeconds(1), new Trigger(102L, null)));
         book.expire(NOW.plusSeconds(1));
         assertEquals(List.of(new BookEvent.Canceled("SPY", "alice", 52, 9, CancelReason.EXPIRED, false)), events);

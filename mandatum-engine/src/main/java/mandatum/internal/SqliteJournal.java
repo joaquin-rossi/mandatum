@@ -31,7 +31,7 @@ import mandatum.ExchangeHistory;
 // cut is taken from the history.
 // After a failed write no more operations are accepted.
 class SqliteJournal implements Journal {
-    private static final int VERSION = 9;
+    private static final int VERSION = 10;
     // The first one with the history apart
     private static final int HISTORY_VERSION = 7;
     private static final int MAX_BATCH = 1_000;
@@ -260,7 +260,8 @@ class SqliteJournal implements Journal {
         try (var statement = connection.createStatement()) {
             statement.execute("BEGIN IMMEDIATE");
             if (version == 7) upgradeOrders(connection);
-            addCurrency(statement);
+            if (version <= 8) addCurrency(statement);
+            createTables(connection);
             statement.execute("PRAGMA user_version = " + VERSION);
             statement.execute("COMMIT");
         }
@@ -392,19 +393,19 @@ class SqliteJournal implements Journal {
     }
 
     private void write(List<Item> batch) throws SQLException {
-        var symbols = new ArrayList<Entry>();
+        var updates = new ArrayList<Entry>();
         var operations = new ArrayList<Entry>();
         var events = new ArrayList<Recorded>();
         long seq = tables.lastSeq();
         for (var item : batch) {
             var entry = item.entry();
             if (entry == null) continue;
-            (entry.symbol() == null ? operations : symbols).add(entry);
+            (entry.update() == null ? operations : updates).add(entry);
             for (var event : entry.events()) {
                 if (HistoryTables.includes(event)) events.add(new Recorded(++seq, entry.time(), event));
             }
         }
-        if (!symbols.isEmpty()) saveSymbols(symbols);
+        if (!updates.isEmpty()) saveUpdates(updates);
         if (events.isEmpty()) return;
         historyWriter.write(events);
         saveState(() -> {
@@ -413,7 +414,7 @@ class SqliteJournal implements Journal {
     }
 
     // They are only here, so they have to be on disk; and before the history, which may have orders of a new one
-    private void saveSymbols(List<Entry> entries) throws SQLException {
+    private void saveUpdates(List<Entry> entries) throws SQLException {
         try (var statement = connection.createStatement()) {
             statement.execute("PRAGMA synchronous = FULL");
             statement.execute("BEGIN IMMEDIATE");

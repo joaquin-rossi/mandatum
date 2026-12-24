@@ -27,6 +27,11 @@ class StateTables {
             currency_sign TEXT NOT NULL,
             last_price INTEGER
         )""",
+        """
+        CREATE TABLE IF NOT EXISTS exchange (
+            paused INTEGER NOT NULL
+        )""",
+        "INSERT INTO exchange SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM exchange)",
         // Those on the book, and those waiting for their trigger. position: when it got there, which gives its priority
         // among the orders at its price
         """
@@ -57,6 +62,7 @@ class StateTables {
         HistoryDays.CREATE,
     };
 
+    private final PreparedStatement updateExchange;
     private final PreparedStatement addSymbol;
     private final PreparedStatement updateDecimals;
     private final PreparedStatement updateCurrency;
@@ -73,6 +79,7 @@ class StateTables {
     private long nextTradeId;
 
     StateTables(Connection connection) throws SQLException {
+        updateExchange = connection.prepareStatement("UPDATE exchange SET paused = ?");
         addSymbol = connection.prepareStatement("INSERT INTO symbol (name, decimals, currency, currency_sign) VALUES (?, ?, ?, ?)");
         updateDecimals = connection.prepareStatement("UPDATE symbol SET decimals = ? WHERE name = ?");
         updateCurrency = connection.prepareStatement("UPDATE symbol SET currency = ?, currency_sign = ? WHERE name = ?");
@@ -100,7 +107,11 @@ class StateTables {
 
     // After the last entry of the transaction, saveProgress() has to be called
     void apply(Journal.Entry entry) throws SQLException {
-        switch (entry.symbol()) {
+        switch (entry.update()) {
+            case ExchangeUpdate.ExchangeStatus e -> {
+                updateExchange.setBoolean(1, e.paused());
+                updateOne(updateExchange);
+            }
             case ExchangeUpdate.SymbolCreated s -> {
                 addSymbol.setString(1, s.symbol());
                 addSymbol.setInt(2, s.decimals());
@@ -171,7 +182,7 @@ class StateTables {
     // Otherwise it was entering
     private static boolean wasOpen(CancelReason reason) {
         return switch (reason) {
-            case REQUESTED, SELF_TRADE, EXPIRED -> true;
+            case REQUESTED, BY_EXCHANGE, SELF_TRADE, EXPIRED -> true;
             case CANNOT_MAKE, MIN_FILL, WOULD_TAKE -> false;
         };
     }
@@ -230,10 +241,14 @@ class StateTables {
     }
 
     Journal.State read(Connection connection) throws SQLException {
+        boolean paused;
         var symbols = new ArrayList<ExchangeUpdate.SymbolCreated>();
         var lastPrices = new HashMap<String, Long>();
         var orders = new ArrayList<BookEvent.Opened>();
         try (var statement = connection.createStatement()) {
+            try (var row = statement.executeQuery("SELECT paused FROM exchange")) {
+                paused = row.getBoolean(1);
+            }
             try (var row = statement.executeQuery("SELECT * FROM symbol ORDER BY position")) {
                 while (row.next()) {
                     symbols.add(new ExchangeUpdate.SymbolCreated(row.getString("name"), row.getInt("decimals"),
@@ -245,6 +260,6 @@ class StateTables {
                 while (row.next()) orders.add(order(row));
             }
         }
-        return new Journal.State(symbols, lastPrices, orders, nextOrderId, nextTradeId);
+        return new Journal.State(paused, symbols, lastPrices, orders, nextOrderId, nextTradeId);
     }
 }

@@ -30,20 +30,23 @@ public class TokenController {
     private final Tokens tokens;
 
     @PostMapping
-    @Operation(summary = "Get a token", description = "Requires username and password: a token cannot be used to get another one")
+    @Operation(summary = "Get a token", description = "For a session. Requires username and password: a token cannot be used to get another one")
     public ResponseEntity<TokenResponse> issue(Authentication authentication) {
         if (authentication instanceof TokenAuthentication) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
-        var roles = authentication.getAuthorities().stream()
+        var issued = tokens.issue(authentication.getName(), roles(authentication));
+        var token = issued.token();
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(new TokenResponse(issued.value(), token.expiresAt(), token.user(), token.roles()));
+    }
+
+    static List<String> roles(Authentication authentication) {
+        return authentication.getAuthorities().stream()
             .map(GrantedAuthority::getAuthority)
             .filter(a -> a.startsWith("ROLE_"))
             .map(a -> a.substring("ROLE_".length()))
             .toList();
-        var issued = tokens.issue(authentication.getName(), roles);
-        var token = issued.token();
-        return ResponseEntity.status(HttpStatus.CREATED)
-            .body(new TokenResponse(issued.value(), token.expiresAt(), token.user(), token.roles()));
     }
 
     @DeleteMapping

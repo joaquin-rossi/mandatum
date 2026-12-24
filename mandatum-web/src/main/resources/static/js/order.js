@@ -14,6 +14,16 @@
     let request;
 
     document.querySelector('#trade').addEventListener('click', update);
+    // The levels move: what counts is the one that was under the pointer when it was pressed
+    let pressed;
+    document.addEventListener('pointerdown', e => { pressed = e.target.closest('.level')?.querySelector('[data-level]')?.dataset.level; });
+    document.addEventListener('click', e => {
+        const level = e.detail ? e.target.closest('.book') && pressed : e.target.dataset.level;
+        if (!level) return;
+        price.value = level;
+        dialog.showModal();
+        update();
+    });
     dialog.addEventListener('click', e => {
         if (!e.target.dataset.price) return;
         price.value = e.target.dataset.price;

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Account')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('account', true)}"></header>
+<main class="page">
+    <div class="page-title">
+        <h1>Account</h1>
+        <div class="title-actions"><a class="button" th:href="${docs}" target="_blank" rel="noopener">API documentation</a></div>
+    </div>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel" data-live="tokens">
+        <div class="panel-head list-head">
+            <h2>API tokens</h2>
+            <button type="button" data-dialog="new-token" aria-haspopup="dialog">Create token</button>
+            <nav th:replace="~{fragments/layout :: pager(${tokensPager}, 'tokens')}"></nav>
+        </div>
+        <table class="data">
+            <colgroup><col><col class="wide"><col class="expires"><col style="width: 92px"></colgroup>
+            <thead><tr><th>Name</th><th class="wide">Created</th><th>Expires</th><th aria-label="Actions"></th></tr></thead>
+            <tbody>
+            <tr th:each="t : ${tokens}" th:data-key="${t.id}">
+                <td th:text="${t.name}" th:title="${t.name}">bot</td>
+                <td class="wide"><time data-show="full" th:datetime="${t.createdAt}" th:text="${@fmt.dateTime(t.createdAt)}"></time></td>
+                <td><time data-show="date" th:datetime="${t.expiresAt}" th:title="${@fmt.dateTime(t.expiresAt)}" th:text="${#strings.substring(@fmt.dateTime(t.expiresAt), 0, 10)}"></time></td>
+                <td class="actions">
+                    <form th:action="@{/account/tokens/{id}/revoke(id=${t.id})}" method="post" th:data-confirm="'Revoke ' + ${t.name} + '? What uses it stops working.'">
+                        <button type="submit" class="danger" th:aria-label="'Revoke ' + ${t.name}">Revoke</button>
+                    </form>
+                </td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(tokens)}"><td colspan="3" class="empty">No tokens</td><td class="wide"></td></tr>
+            </tbody>
+        </table>
+    </section>
+
+    <!-- Open from the start if it was not created -->
+    <dialog id="new-token" class="dialog" aria-labelledby="token-title" th:data-open="${tokenError != null}">
+        <form th:action="@{/account/tokens}" method="post" class="dialog-form">
+            <div class="dialog-title">
+                <h2 id="token-title">New token</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <label>Name
+                <input type="text" name="name" th:value="${tokenName}" maxlength="50" autocomplete="off" required autofocus>
+            </label>
+            <label>Expires in
+                <select name="days">
+                    <option th:each="d : ${ {30, 90, 365} }" th:value="${d}" th:selected="${d == (days ?: 90)}" th:text="${d} + ' days'">90 days</option>
+                </select>
+            </label>
+            <p th:if="${tokenError}" class="ask" role="alert" th:text="${tokenError}">The exchange is not available</p>
+            <button type="submit" class="primary">Create token</button>
+        </form>
+    </dialog>
+    <dialog th:if="${newToken}" id="created-token" class="dialog" aria-labelledby="created-title" data-open="true">
+        <div class="dialog-form">
+            <div class="dialog-title">
+                <h2 id="created-title" th:text="${newTokenName}">bot</h2>
+                <button type="button" class="link" data-close>Close</button>
+            </div>
+            <label>Token
+                <input type="text" id="token" th:value="${newToken}" readonly autofocus>
+            </label>
+            <p class="muted">Copy it now: it is not shown again.</p>
+            <button type="button" class="primary" data-copy="token">Copy</button>
+        </div>
+    </dialog>
+</main>
+<script th:src="@{/js/dialog.js}"></script>
+</body>
+</html>

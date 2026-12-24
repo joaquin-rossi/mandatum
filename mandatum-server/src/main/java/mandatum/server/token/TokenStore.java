@@ -25,6 +25,11 @@ class TokenStore {
                 roles TEXT NOT NULL,
                 expires_at INTEGER NOT NULL
             )""").update();
+        // Added later
+        if (jdbc.sql("SELECT count(*) FROM pragma_table_info('token') WHERE name = 'created_at'").query(Integer.class).single() == 0) {
+            jdbc.sql("ALTER TABLE token ADD COLUMN name TEXT").update();
+            jdbc.sql("ALTER TABLE token ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0").update();
+        }
     }
 
     // Also forgets the expired ones
@@ -32,13 +37,13 @@ class TokenStore {
         jdbc.sql("DELETE FROM token WHERE expires_at <= ?").param(Instant.now().toEpochMilli()).update();
         return jdbc.sql("SELECT * FROM token")
             .query((row, i) -> new Tokens.Token(row.getString("hash"), row.getString("user_name"),
-                List.of(row.getString("roles").split(",")), Instant.ofEpochMilli(row.getLong("expires_at"))))
+                List.of(row.getString("roles").split(",")), row.getString("name"), Instant.ofEpochMilli(row.getLong("created_at")), Instant.ofEpochMilli(row.getLong("expires_at"))))
             .list();
     }
 
     void insert(Tokens.Token token) {
-        jdbc.sql("INSERT INTO token (hash, user_name, roles, expires_at) VALUES (?, ?, ?, ?)")
-            .params(token.id(), token.user(), String.join(",", token.roles()), token.expiresAt().toEpochMilli())
+        jdbc.sql("INSERT INTO token (hash, user_name, roles, name, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .params(token.id(), token.user(), String.join(",", token.roles()), token.name(), token.createdAt().toEpochMilli(), token.expiresAt().toEpochMilli())
             .update();
     }
 

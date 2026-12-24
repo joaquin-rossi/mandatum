@@ -6,8 +6,26 @@
 <main class="page">
     <div class="page-title">
         <h1>Admin</h1>
+        <div class="title-actions" data-live="exchange">
+            <form th:action="@{/admin/exchange/paused}" method="post" class="actions" th:data-confirm="${exchangePaused} ? null : 'Pause the exchange? No symbol takes new orders until it is resumed.'">
+                <input type="hidden" name="paused" th:value="${!exchangePaused}">
+                <input type="hidden" name="back" th:value="${url}">
+                <button type="submit" th:classappend="${exchangePaused} ? 'primary' : 'danger'" th:text="${exchangePaused} ? 'Resume exchange' : 'Pause exchange'">Pause exchange</button>
+            </form>
+        </div>
     </div>
     <div th:replace="~{fragments/layout :: messages}"></div>
+
+    <section class="panel" data-live="status" data-timed="5">
+        <h2>Server</h2>
+        <dl class="stats server-stats">
+            <div><dt>Orders per second</dt><dd th:text="${status} ? ${@fmt.rate(status.ordersPerSecond)} : '–'">12.5</dd></div>
+            <div><dt>Event streams</dt><dd th:text="${@fmt.number(status?.streams)}">4</dd></div>
+            <div><dt>WebSockets</dt><dd th:text="${@fmt.number(status?.webSockets)}">2</dd></div>
+            <div><dt>Current state</dt><dd th:text="${status} ? ${@fmt.bytes(status.stateBytes)} : '–'">4.3 MB</dd></div>
+            <div><dt>Free disk</dt><dd th:text="${status} ? ${@fmt.bytes(status.freeBytes)} : '–'">120 GB</dd></div>
+        </dl>
+    </section>
 
     <div class="columns">
         <section class="panel" data-live="symbols" data-topics="symbols">
@@ -47,10 +65,52 @@
                 <thead><tr><th>Username</th><th>Role</th></tr></thead>
                 <tbody>
                 <tr th:each="a : ${users}" th:data-key="${a.name}">
-                    <td th:text="${a.name}" th:title="${a.name}">alice</td>
-                    <td><th:block th:each="r, i : ${a.roles}" th:text="(${i.first} ? '' : ', ') + (${r == 'ADMIN'} ? 'Admin' : 'Trader')">Trader</th:block></td>
+                    <td><a th:href="@{/admin/users/{n}(n=${a.name})}" th:text="${a.name}" th:title="${a.name}">alice</a> <span th:if="${a.disabled}" class="paused">Disabled</span></td>
+                    <td th:text="${@fmt.roles(a.roles)}">Trader</td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(users)}"><td colspan="2" class="empty">Not available</td></tr>
+                </tbody>
+            </table>
+        </section>
+    </div>
+
+    <div class="columns">
+        <section class="panel" data-live="days">
+            <div class="panel-head list-head">
+                <h2>History</h2>
+                <nav th:replace="~{fragments/layout :: pager(${daysPager}, 'days')}"></nav>
+            </div>
+            <table class="data">
+                <colgroup><col style="width: 104px"><col><col style="width: 92px"></colgroup>
+                <thead><tr><th>Day (UTC)</th><th class="num">Size</th><th class="num">Trades</th></tr></thead>
+                <tbody>
+                <tr th:each="d : ${days}" th:data-key="${d.day}">
+                    <td th:text="${d.day}">2026-12-24</td>
+                    <td class="num" th:text="${@fmt.bytes(d.bytes)}">14 MB</td>
+                    <td class="num"><a th:href="@{/admin/trades(day=${d.day})}" th:aria-label="'Download the trades of ' + ${d.day}">Download</a></td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(days)}"><td colspan="3" class="empty" th:text="${status} ? 'No history' : 'Not available'">No history</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="panel" data-live="actions">
+            <div class="panel-head list-head">
+                <h2>Admin activity</h2>
+                <nav th:replace="~{fragments/layout :: pager(${actionsPager}, 'admin activity')}"></nav>
+            </div>
+            <table class="data activity">
+                <colgroup><col class="date"><col style="width: 22%"><col></colgroup>
+                <thead><tr><th>Time</th><th>Admin</th><th>Action</th></tr></thead>
+                <tbody>
+                <tr th:each="a : ${actions}" th:data-key="${a.id}">
+                    <td><time th:replace="~{fragments/layout :: local-time(${a.time})}"></time></td>
+                    <td><a th:href="@{/admin/users/{n}(n=${a.admin})}" th:text="${a.admin}">admin</a></td>
+                    <td><span th:text="${@fmt.action(a.type)}">Symbol created</span><th:block th:if="${a.target}">: <a
+                        th:href="${#strings.startsWith(a.type, 'SYMBOL')} ? @{/market/{s}(s=${a.target})} : @{/admin/users/{n}(n=${a.target})}" th:text="${a.target}">SPY</a></th:block><span
+                        th:if="${a.detail}" class="muted" th:text="' · ' + ${a.detail}"> · 2 decimals, USD ($)</span></td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(actions)}"><td colspan="3" class="empty">No activity</td></tr>
                 </tbody>
             </table>
         </section>

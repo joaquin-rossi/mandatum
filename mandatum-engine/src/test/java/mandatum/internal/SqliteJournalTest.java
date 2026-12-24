@@ -186,7 +186,9 @@ class SqliteJournalTest {
 
     private static List<ExchangeEvent> symbols(Exchange exchange) {
         var symbols = new ArrayList<ExchangeEvent>();
-        exchange.subscribe(symbols::add);
+        exchange.subscribe(e -> {
+            if (!(e instanceof ExchangeEvent.ExchangeStatus)) symbols.add(e);
+        });
         return symbols;
     }
 
@@ -203,6 +205,22 @@ class SqliteJournalTest {
         try (var exchange = Exchange.open(file)) {
             assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, Currency.USD, false), new ExchangeEvent.SymbolCreated("QQQ", 4, Currency.USD, false),
                 new ExchangeEvent.SymbolCreated("SAP", 2, new Currency("EUR", "€"), false), new ExchangeEvent.SymbolCreated("SONY", 0, new Currency("JPY", "¥"), false)), symbols(exchange));
+        }
+    }
+
+    @Test
+    void aPausedExchangeStaysPaused() {
+        try (var exchange = Exchange.open(file)) {
+            exchange.admin().createSymbol("SPY");
+            exchange.admin().setPaused(true);
+        }
+        try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
+            var events = new ArrayList<ExchangeEvent>();
+            exchange.subscribe(events::add);
+            assertEquals(List.of(new ExchangeEvent.ExchangeStatus(true), new ExchangeEvent.SymbolCreated("SPY", 0, Currency.USD, false)), events);
+            assertEquals(RejectReason.EXCHANGE_PAUSED, alice.submit("SPY", order(BUY, 1, 1)).rejection());
+            exchange.admin().setPaused(false);
+            assertNull(alice.submit("SPY", order(BUY, 1, 1)).rejection());
         }
     }
 
@@ -398,6 +416,13 @@ class SqliteJournalTest {
                 pages.addAll(exchange.history().events("alice", pages.isEmpty() ? Long.MAX_VALUE : pages.getLast().id(), 37));
             }
             assertEquals(all, pages);
+            var ofSymbol = all.stream().filter(c -> c.event().symbol().equals("SPY")).toList();
+            assertTrue(ofSymbol.size() > 20);
+            pages.clear();
+            while (pages.size() < ofSymbol.size()) {
+                pages.addAll(exchange.history().events("alice", "SPY", pages.isEmpty() ? Long.MAX_VALUE : pages.getLast().id(), 7));
+            }
+            assertEquals(ofSymbol, pages);
             var trades = exchange.history().trades("alice", "SPY", 10_000);
             assertTrue(trades.size() > 20);
             for (int limit = 1; limit < trades.size(); limit += 7) assertEquals(trades.subList(0, limit), exchange.history().trades("alice", "SPY", limit));
@@ -578,6 +603,24 @@ class SqliteJournalTest {
     }
 
     @Test
+    void upgradesFromTheVersionThatCouldNotPauseTheExchange() throws Exception {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            exchange.admin().createSymbol("SPY", 2, new Currency("EUR", "€"));
+            alice.submit("SPY", order(SELL, 100, 1));
+        }
+        execute(file, "DROP TABLE exchange", "PRAGMA user_version = 9");
+
+        try (var exchange = open()) {
+            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, new Currency("EUR", "€"), false)), symbols(exchange));
+            exchange.admin().setPaused(true);
+        }
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            assertEquals(1, books(exchange).get("SPY").size());
+            assertEquals(RejectReason.EXCHANGE_PAUSED, alice.submit("SPY", order(BUY, 1, 1)).rejection());
+        }
+    }
+
+    @Test
     void ordersExpireAfterReopening() {
         var expiresAt = now.plusSeconds(60);
         try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
@@ -642,7 +685,7 @@ class SqliteJournalTest {
             assertEquals(trades.stream().mapToLong(t -> t.fill().price() * t.fill().qty()).sum(), candles.stream().mapToLong(Candle::turnover).sum());
             contents = contents(exchange);
         }
-        assertEquals(9, query(file, "PRAGMA user_version"));
+        assertEquals(10, query(file, "PRAGMA user_version"));
         assertEquals(List.of("2026-12-23.db", "2026-12-24.db"), historyFiles());
         assertFalse(Files.exists(dir.resolve("history.upgrading")));
         assertEquals(contents, contentsAfterReopening());

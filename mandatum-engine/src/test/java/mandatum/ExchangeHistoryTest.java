@@ -235,6 +235,9 @@ abstract class ExchangeHistoryTest {
         assertEquals(all.subList(0, 3), events(newest));
         var older = history.events("alice", newest.getLast().id(), 3);
         assertEquals(all.subList(3, 5), events(older));
+        var ofQqq = history.events("alice", "QQQ", Long.MAX_VALUE, 2);
+        assertEquals(all.subList(0, 2), events(ofQqq));
+        assertEquals(List.of(all.get(3)), events(history.events("alice", "QQQ", ofQqq.getLast().id(), 2)));
         assertEquals(List.of(), history.events("alice", older.getLast().id(), 3));
         assertEquals(List.of(
             new TraderEvent.Filled("SPY", buy, 0, new PriceQty(100, 1), 0),

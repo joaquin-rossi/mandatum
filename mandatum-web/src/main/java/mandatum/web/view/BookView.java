@@ -5,19 +5,26 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import mandatum.web.client.MarketData;
+import mandatum.web.client.OpenOrder;
+import mandatum.web.client.OpenOrder;
 
-// group: how far apart the levels shown are; groups: the ones to choose from
+// group: how far apart the levels shown are; groups: the ones to choose from;
+// ownBids, ownAsks: how much of each level is of the trader, by its price
 public record BookView(List<Row> bids, List<Row> asks, String spread, String spreadPercent, String mid, DepthChart chart,
-                       long group, List<Long> groups) {
+                       long group, List<Long> groups, Map<Long, Long> ownBids, Map<Long, Long> ownAsks) {
     private static final int MAX_ROWS = 15;
 
     public record Row(long price, long qty, long total) {}
 
-    public static BookView of(MarketData.Depth depth, long group, int decimals) {
+    public static BookView of(MarketData.Depth depth, List<OpenOrder> own, long group, int decimals) {
         var bids = rows(depth.bids());
         var asks = rows(depth.asks());
 
@@ -34,7 +41,13 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
         var groups = groups(bids, asks, group);
         var shownBids = rows(grouped(depth.bids(), group, false)).stream().limit(MAX_ROWS).toList();
         var shownAsks = rows(grouped(depth.asks(), group, true)).stream().limit(MAX_ROWS).toList();
-        return new BookView(shownBids, shownAsks, spread, spreadPercent, mid, DepthChart.of(depth, decimals), group, groups);
+        return new BookView(shownBids, shownAsks, spread, spreadPercent, mid, DepthChart.of(depth, decimals), group, groups,
+            own(own, "BUY", group), own(own, "SELL", group));
+    }
+
+    private static Map<Long, Long> own(List<OpenOrder> orders, String side, long group) {
+        var levels = orders.stream().filter(o -> !o.waiting() && o.side().equals(side)).map(o -> new MarketData.Level(o.price(), o.remaining())).toList();
+        return grouped(levels, group, side.equals("SELL")).stream().collect(Collectors.toMap(MarketData.Level::price, MarketData.Level::qty));
     }
 
     // One by one, and about 0.1%, 1% and 10% of the price. Also the chosen one, which stays when the price
