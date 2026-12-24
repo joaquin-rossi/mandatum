@@ -102,6 +102,25 @@ abstract class ExchangeHistoryTest {
     }
 
     @Test
+    void anOrderKeepsHowItWasSent() {
+        var order = new Order(BUY, 5, 99L, true, true, 2, Instant.parse("2999-01-01T10:00:00.123456Z"));
+        var atAnyPrice = new Order(BUY, 9, null, true, false, 0, null);
+        long rejected = bob.submit("SPY", order).orderId();
+        alice.submit("SPY", order(SELL, 99, 3));
+        long open = bob.submit("SPY", order).orderId();
+        alice.submit("SPY", order(SELL, 105, 4));
+        long left = bob.submit("SPY", atAnyPrice).orderId();
+
+        assertEquals(List.of(new TraderEvent.Rejected("SPY", rejected, order, RejectReason.MIN_FILL)), events(history.order("bob", rejected).orElseThrow().changes()));
+        assertEquals(order, history.order("bob", open).orElseThrow().order());
+        assertEquals(List.of(new TraderEvent.Open("SPY", open, BUY, new PriceQty(99, 2), order.expiresAt())), history.openOrders("bob"));
+        assertEquals(List.of(
+            new TraderEvent.Submitted("SPY", left, atAnyPrice),
+            new TraderEvent.Filled("SPY", left, 1, new PriceQty(105, 4), 5),
+            new TraderEvent.Canceled("SPY", left, 5, CancelReason.CANNOT_MAKE)), events(history.order("bob", left).orElseThrow().changes()));
+    }
+
+    @Test
     void openOrdersOfEverySymbolOldestFirst() {
         long first = alice.submit("SPY", order(SELL, 100, 10)).orderId();
         long second = alice.submit("QQQ", order(BUY, 50, 1)).orderId();
@@ -111,8 +130,8 @@ abstract class ExchangeHistoryTest {
         bob.submit("SPY", order(BUY, 100, 3));
 
         assertEquals(List.of(
-            new TraderEvent.Open("SPY", first, SELL, new PriceQty(100, 7)),
-            new TraderEvent.Open("QQQ", second, BUY, new PriceQty(50, 1))), history.openOrders("alice"));
+            new TraderEvent.Open("SPY", first, SELL, new PriceQty(100, 7), null),
+            new TraderEvent.Open("QQQ", second, BUY, new PriceQty(50, 1), null)), history.openOrders("alice"));
         assertEquals(List.of(), history.openOrders("bob"));
     }
 
@@ -152,7 +171,7 @@ abstract class ExchangeHistoryTest {
 
         var trade = history.trade("alice", 0).orElseThrow();
         assertEquals(new PriceQty(100, 3), trade.fill());
-        assertEquals(BUY, trade.aggressorSide());
+        assertEquals(BUY, trade.takerSide());
         assertEquals(List.of(sell), trade.orderIds());
         assertEquals(List.of(buy), history.trade("bob", 0).orElseThrow().orderIds());
         assertEquals(List.of(), history.trade("carol", 0).orElseThrow().orderIds());

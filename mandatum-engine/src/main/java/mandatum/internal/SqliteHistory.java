@@ -1,13 +1,19 @@
 package mandatum.internal;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import mandatum.Candle;
 import mandatum.ExchangeHistory;
@@ -18,57 +24,71 @@ import mandatum.TraderEvent;
 
 import lombok.RequiredArgsConstructor;
 
-// Looks everything up in the database each time, so it takes no memory. Every query uses an index.
+// Looks everything up in the databases each time, so it takes no memory. Every query uses an index.
+// The days whose file is not there any more are left out.
 @RequiredArgsConstructor
 class SqliteHistory implements ExchangeHistory, AutoCloseable {
+    private static final int MAX_OPEN_DAYS = 8;
+
     private interface Reader<T> {
         T read(ResultSet rows) throws SQLException;
     }
 
-    private static final String ORDER = """
-        SELECT * FROM event
-        WHERE (order_id = ? AND participant = ?) OR (book_order_id = ? AND book_participant = ?)
-        ORDER BY id""";
-    private static final String TRADE = "SELECT * FROM event WHERE trade_id = ?";
-    private static final String TRADES = """
-        SELECT * FROM event WHERE symbol = ? AND trade_id IS NOT NULL
-        ORDER BY trade_id DESC LIMIT ?""";
+    private static final String SYMBOL_TRADES = HistoryTables.TRADES + "WHERE symbol = (SELECT id FROM name WHERE name = ?) ORDER BY trade_id DESC LIMIT ?";
     private static final String CANDLES = "SELECT * FROM candle WHERE symbol = ? AND minute >= ? ORDER BY minute";
-    // Each side stops at the limit by itself, instead of sorting everything the participant ever did.
-    // Rested has no trader event.
-    private static final String EVENTS = """
-        SELECT * FROM (SELECT * FROM event WHERE participant = ? AND id < ? AND type <> 'Rested' ORDER BY id DESC LIMIT ?)
-        UNION
-        SELECT * FROM (SELECT * FROM event WHERE book_participant = ? AND id < ? ORDER BY id DESC LIMIT ?)
-        ORDER BY id DESC LIMIT ?""";
+    // With the column that has the participant
+    private static final String EVENTS = "WHERE %s = (SELECT id FROM name WHERE name = ?) AND seq < ? ORDER BY seq DESC LIMIT ?";
+    private static final String ORDERS_OF = HistoryTables.ORDERS + EVENTS.formatted("participant");
+    private static final String TRADES_TAKEN_BY = HistoryTables.TRADES + EVENTS.formatted("taker");
+    private static final String TRADES_MADE_BY = HistoryTables.TRADES + EVENTS.formatted("maker");
+    private static final String CHANGES_OF = HistoryTables.CHANGES + EVENTS.formatted("participant");
 
-    // Used only here, by one thread at a time
-    private final Connection connection;
+    private final Connection state;
+    private final Path dir;
+    private final HistoryDays days;
+    // The last ones used. Each connection is used by one thread at a time
+    private final LinkedHashMap<LocalDate, Connection> open = new LinkedHashMap<>(16, 0.75f, true);
 
     @Override
     public Optional<OrderDetails> order(String participant, long orderId) {
-        return query(ORDER, rows -> {
-            OrderHistory history = null;
-            while (rows.next()) {
-                long id = rows.getLong("id");
-                var time = EventTable.time(rows);
-                for (var event : traderEvents(rows, participant)) {
-                    if (event.orderId() != orderId) continue;
-                    if (history == null) history = OrderHistory.startedBy(participant, event).orElse(null);
-                    if (history != null && history.includes(participant, event)) history.add(new OrderDetails.Change(id, time, event));
+        for (var day : days.withOrder(orderId)) {
+            var submitted = events(day, HistoryTables.ORDERS + "WHERE order_id = ?", HistoryTables::order, orderId);
+            if (submitted.isEmpty()) continue;
+            var history = traderEvents(submitted.getFirst().event(), participant).stream()
+                .flatMap(e -> OrderHistory.startedBy(participant, e).stream()).findFirst();
+            history.ifPresent(h -> {
+                add(h, participant, submitted);
+                for (var later : days.from(day)) {
+                    if (h.isOpen()) add(h, participant, orderEvents(later, orderId));
                 }
+            });
+            return history.map(OrderHistory::details);
+        }
+        return Optional.empty();
+    }
+
+    private List<Recorded> orderEvents(LocalDate day, long orderId) {
+        var events = events(day, HistoryTables.TRADES + "WHERE taker_order = ? OR maker_order = ?", HistoryTables::trade, orderId, orderId);
+        events.addAll(events(day, HistoryTables.CHANGES + "WHERE order_id = ?", HistoryTables::change, orderId));
+        events.sort(Comparator.comparingLong(Recorded::seq));
+        return events;
+    }
+
+    private static void add(OrderHistory history, String participant, List<Recorded> events) {
+        for (var r : events) {
+            for (var event : traderEvents(r.event(), participant)) {
+                if (history.includes(participant, event)) history.add(new OrderDetails.Change(r.seq(), r.time(), event));
             }
-            return Optional.ofNullable(history).map(OrderHistory::details);
-        }, orderId, participant, orderId, participant);
+        }
     }
 
     @Override
     public List<TraderEvent.Open> openOrders(String participant) {
-        return query("SELECT * FROM open_order WHERE participant = ? ORDER BY order_id", rows -> {
+        return queryState("SELECT * FROM open_order WHERE participant = ? ORDER BY order_id", rows -> {
             var open = new ArrayList<TraderEvent.Open>();
             while (rows.next()) {
                 var o = StateTables.order(rows);
-                open.add(new TraderEvent.Open(o.symbol(), o.orderId(), o.side(), o.order()));
+                open.add(new TraderEvent.Open(o.symbol(), o.orderId(), o.side(), o.order(), o.expiresAt()));
             }
             return open;
         }, participant);
@@ -76,83 +96,139 @@ class SqliteHistory implements ExchangeHistory, AutoCloseable {
 
     @Override
     public List<Position> positions(String participant) {
-        return query("SELECT * FROM position WHERE participant = ? AND qty <> 0 ORDER BY symbol", PositionTable::read, participant);
+        return queryState("SELECT * FROM position WHERE participant = ? AND qty <> 0 ORDER BY symbol", PositionTable::read, participant);
     }
 
     @Override
     public Optional<TradeDetails> trade(String participant, long tradeId) {
-        return query(TRADE, rows -> trades(rows, participant), tradeId).stream().findFirst();
+        return days.withTrade(tradeId).stream()
+            .flatMap(day -> events(day, HistoryTables.TRADES + "WHERE trade_id = ?", HistoryTables::trade, tradeId).stream())
+            .map(r -> details(r, participant))
+            .findFirst();
     }
 
     @Override
     public List<TradeDetails> trades(String participant, String symbol, int limit) {
-        return query(TRADES, rows -> trades(rows, participant), symbol, limit);
+        var trades = new ArrayList<TradeDetails>();
+        for (var day : days.before(Long.MAX_VALUE)) {
+            if (trades.size() == limit) break;
+            events(day, SYMBOL_TRADES, HistoryTables::trade, symbol, limit - trades.size()).forEach(r -> trades.add(details(r, participant)));
+        }
+        return trades;
+    }
+
+    private static TradeDetails details(Recorded r, String participant) {
+        return ((BookEvent.Matched) r.event()).details(r.time(), participant);
     }
 
     @Override
     public List<Candle> candles(String symbol, Duration interval, Instant from) {
         var start = Candles.start(from, interval);
         if (interval.toSeconds() % CandleTable.INTERVAL.toSeconds() != 0) return Candles.join(tradesSince(symbol, start), interval);
-        return Candles.join(query(CANDLES, CandleTable::read, symbol, start.getEpochSecond() / CandleTable.INTERVAL.toSeconds()), interval);
+        return Candles.join(queryState(CANDLES, CandleTable::read, symbol, start.getEpochSecond() / CandleTable.INTERVAL.toSeconds()), interval);
     }
 
     // Each as a candle, oldest first. The rows are read one by one, so the older trades are not.
     private List<Candle> tradesSince(String symbol, Instant start) {
-        return query(TRADES, rows -> {
-            var trades = new ArrayList<Candle>();
-            while (rows.next()) {
-                var time = EventTable.time(rows);
-                if (time.isBefore(start)) break;
-                if (EventTable.read(rows) instanceof BookEvent.Matched m) trades.add(Candles.of(time, m));
-            }
-            return trades.reversed();
-        }, symbol, -1);
+        var trades = new ArrayList<Candle>();
+        for (var day : days.from(HistoryWriter.day(start)).reversed()) {
+            query(day, SYMBOL_TRADES, rows -> {
+                while (rows.next()) {
+                    var time = HistoryTables.time(rows.getLong("time"));
+                    if (time.isBefore(start)) break;
+                    trades.add(Candles.of(time, HistoryTables.trade(rows)));
+                }
+                return null;
+            }, symbol, -1);
+        }
+        return trades.reversed();
     }
 
     @Override
     public List<OrderDetails.Change> events(String participant, long before, int limit) {
-        return query(EVENTS, rows -> {
-            var changes = new ArrayList<OrderDetails.Change>();
-            while (rows.next()) {
-                long id = rows.getLong("id");
-                var time = EventTable.time(rows);
-                for (var event : traderEvents(rows, participant).reversed()) {
-                    if (changes.size() < limit) changes.add(new OrderDetails.Change(id, time, event));
-                }
-            }
-            return changes;
-        }, participant, before, limit, participant, before, limit, limit);
-    }
-
-    private static List<TradeDetails> trades(ResultSet rows, String participant) throws SQLException {
-        var trades = new ArrayList<TradeDetails>();
-        while (rows.next()) {
-            if (EventTable.read(rows) instanceof BookEvent.Matched m) trades.add(m.details(EventTable.time(rows), participant));
+        var changes = new ArrayList<OrderDetails.Change>();
+        for (var day : days.before(before)) {
+            int missing = limit - changes.size();
+            if (missing == 0) break;
+            // Each stops at the limit by itself, instead of sorting everything the participant ever did
+            var newest = new TreeMap<Long, Recorded>(Comparator.reverseOrder());
+            events(day, ORDERS_OF, HistoryTables::order, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
+            events(day, TRADES_TAKEN_BY, HistoryTables::trade, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
+            events(day, TRADES_MADE_BY, HistoryTables::trade, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
+            events(day, CHANGES_OF, HistoryTables::change, participant, before, missing).forEach(r -> newest.put(r.seq(), r));
+            newest.values().stream()
+                .flatMap(r -> traderEvents(r.event(), participant).reversed().stream().map(e -> new OrderDetails.Change(r.seq(), r.time(), e)))
+                .limit(missing)
+                .forEach(changes::add);
         }
-        return trades;
+        return changes;
     }
 
-    private static List<TraderEvent> traderEvents(ResultSet row, String participant) throws SQLException {
+    private static List<TraderEvent> traderEvents(BookEvent event, String participant) {
         var events = new ArrayList<TraderEvent>();
-        TraderEventMapper.map(EventTable.read(row), (p, e) -> {
+        TraderEventMapper.map(event, (p, e) -> {
             if (p.equals(participant)) events.add(e);
         });
         return events;
     }
 
-    private synchronized <T> T query(String sql, Reader<T> reader, Object... params) {
+    private List<Recorded> events(LocalDate day, String sql, HistoryTables.RowReader reader, Object... params) {
+        var events = new ArrayList<Recorded>();
+        query(day, sql, rows -> {
+            while (rows.next()) events.add(HistoryTables.recorded(rows, reader));
+            return null;
+        }, params);
+        return events;
+    }
+
+    private synchronized <T> T queryState(String sql, Reader<T> reader, Object... params) {
+        try {
+            return query(state, sql, reader, params);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot read the state", e);
+        }
+    }
+
+    // The reader is not called if the day has no file
+    private synchronized void query(LocalDate day, String sql, Reader<Void> reader, Object... params) {
+        try {
+            var connection = open(day);
+            if (connection != null) query(connection, sql, reader, params);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot read the history of " + day, e);
+        }
+    }
+
+    private static <T> T query(Connection connection, String sql, Reader<T> reader, Object... params) throws SQLException {
         try (var statement = connection.prepareStatement(sql)) {
             for (int i = 0; i < params.length; i++) statement.setObject(i + 1, params[i]);
             try (var rows = statement.executeQuery()) {
                 return reader.read(rows);
             }
-        } catch (SQLException e) {
-            throw new IllegalStateException("Cannot read the history", e);
         }
+    }
+
+    private Connection open(LocalDate day) throws SQLException {
+        if (state.isClosed()) throw new SQLException("The history is closed");
+        var file = HistoryWriter.file(dir, day);
+        if (Files.notExists(file)) {
+            var moved = open.remove(day);
+            if (moved != null) moved.close();
+            return null;
+        }
+        var connection = open.get(day);
+        if (connection == null) {
+            if (open.size() == MAX_OPEN_DAYS) open.pollFirstEntry().getValue().close();
+            connection = SqliteJournal.connectReader(file);
+            open.put(day, connection);
+        }
+        return connection;
     }
 
     @Override
     public synchronized void close() throws SQLException {
-        connection.close();
+        for (var connection : open.values()) connection.close();
+        open.clear();
+        state.close();
     }
 }

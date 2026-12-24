@@ -1,13 +1,19 @@
 package mandatum.internal;
 
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -26,6 +32,8 @@ import mandatum.UnknownSymbolException;
 
 class ExchangeImpl implements Exchange {
     private static final int MAX_DECIMALS = 8;
+    // An expired order never trades, but it may stay on the book this much longer
+    private static final Duration EXPIRY_CHECK = Duration.ofMillis(100);
 
     private final Map<String, Book> symbols = new LinkedHashMap<>();
     private final Map<String, Integer> decimals = new LinkedHashMap<>();
@@ -38,18 +46,38 @@ class ExchangeImpl implements Exchange {
     private final ExchangeAdmin admin = new ExchangeAdminImpl(this);
 
     private final Journal journal;
+    private final InstantSource clock;
+    private final ScheduledExecutorService expirer = Executors.newSingleThreadScheduledExecutor(r -> {
+        var thread = new Thread(r, "order-expirer");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     ExchangeImpl() {
-        this(null);
+        this(null, InstantSource.system());
     }
 
     // Restores what is recorded in the file, if any; null to keep everything only in memory
-    ExchangeImpl(Path file) {
+    ExchangeImpl(Path file, InstantSource clock) {
+        this.clock = clock;
         journal = file == null ? new MemoryJournal() : new SqliteJournal(file);
         restore(journal.recovered());
         dispatcher.addBookListener(traderView);
         dispatcher.addBookListener(symbolView);
         dispatcher.addExchangeListener(exchangeView);
+        expirer.scheduleWithFixedDelay(this::expire, 0, EXPIRY_CHECK.toMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    // Also those that expired while the exchange was closed
+    private void expire() {
+        journal.check();
+        var now = now();
+        for (var book : books()) book.expire(now);
+    }
+
+    // As precise as it is recorded
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
     private void restore(Journal.State state) {
@@ -61,7 +89,7 @@ class ExchangeImpl implements Exchange {
 
     // Called holding the book's lock, so a book's operations are recorded and notified in order.
     private CompletableFuture<Void> publish(List<BookEvent> events) {
-        var time = Instant.now();
+        var time = now();
         return journal.append(new Journal.Entry(time, null, events), () -> dispatcher.publish(time, events));
     }
 
@@ -83,6 +111,7 @@ class ExchangeImpl implements Exchange {
 
     @Override
     public void close() {
+        expirer.shutdown();
         journal.close();
     }
 
@@ -136,7 +165,7 @@ class ExchangeImpl implements Exchange {
     }
 
     private CompletableFuture<Void> publish(ExchangeUpdate symbol) {
-        return journal.append(new Journal.Entry(Instant.now(), symbol, List.of()), () -> dispatcher.publish(symbol));
+        return journal.append(new Journal.Entry(now(), symbol, List.of()), () -> dispatcher.publish(symbol));
     }
 
     synchronized
@@ -206,11 +235,11 @@ class ExchangeImpl implements Exchange {
         var book = findBook(symbol);
         if (book == null) {
             await(publish(List.of(new BookEvent.Rejected(symbol, participant, orderId, order, RejectReason.UNKNOWN_SYMBOL))));
-            return new SubmitResult(orderId, RejectReason.UNKNOWN_SYMBOL, List.of());
+            return new SubmitResult(orderId, RejectReason.UNKNOWN_SYMBOL, 0, List.of());
         }
-        var submission = book.submit(participant, orderId, order);
+        var submission = book.submit(participant, orderId, order, now());
         await(submission.recorded());
-        return new SubmitResult(orderId, submission.rejection(), List.copyOf(submission.selfTrades()));
+        return new SubmitResult(orderId, submission.rejection(), submission.filled(), List.copyOf(submission.selfTrades()));
     }
 
     boolean cancel(String participant, String symbol, long orderId) {

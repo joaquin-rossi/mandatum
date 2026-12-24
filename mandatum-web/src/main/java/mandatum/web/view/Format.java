@@ -97,7 +97,13 @@ public class Format {
 
     // UNKNOWN_ORDER -> unknown order
     public static String reason(String reason) {
-        return reason.equals("INVALID_QTY") ? "invalid quantity" : reason.toLowerCase(Locale.ROOT).replace('_', ' ');
+        return switch (reason) {
+            case "INVALID_QTY" -> "invalid quantity";
+            case "MIN_FILL" -> "less than its minimum could trade";
+            case "WOULD_TAKE" -> "it would have traded on entry";
+            case "EXPIRED" -> "it had already expired";
+            default -> reason.toLowerCase(Locale.ROOT).replace('_', ' ');
+        };
     }
 
     // CancelRejected -> Cancel rejected

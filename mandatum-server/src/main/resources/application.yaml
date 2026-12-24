@@ -17,7 +17,8 @@ logging:
   exception-conversion-word: "%rEx{full, java.base/, jdk., sun., jakarta., org.springframework, org.apache, org.sqlite, tools.jackson}"
 
 mandatum:
-  # Where the database (mandatum-server.db) is. Relative to the working directory; delete it to start from scratch
+  # Relative to the working directory. mandatum-server.db has the current state, and history/ a file per day (UTC), which
+  # can be moved or deleted once the day is over. To start from scratch, delete both
   data-dir: data/server
   # The first user, created when there is none; it creates the others
   admin:

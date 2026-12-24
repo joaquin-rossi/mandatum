@@ -60,6 +60,8 @@ public class MarketController {
         model.addAttribute("ranges", ChartRange.values());
         model.addAttribute("view", BookView.of(book.get().depth(), group, book.get().decimals()));
         model.addAttribute("unavailable", market.unavailable());
+        // Unless it comes from an order that was not accepted
+        if (!model.containsAttribute("order")) model.addAttribute("order", TradingController.OrderInput.EMPTY);
         return "symbol";
     }
 }

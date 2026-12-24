@@ -1,6 +1,7 @@
 package mandatum.server.controller;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 
 import org.springframework.stereotype.Component;
@@ -15,8 +16,6 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import tools.jackson.databind.json.JsonMapper;
 
 import mandatum.Exchange;
-import mandatum.Order;
-import mandatum.PriceQty;
 import mandatum.Side;
 import mandatum.TraderConnection;
 import mandatum.server.EventJson;
@@ -42,7 +41,8 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         String requestId();
     }
 
-    record Submit(String requestId, String symbol, Side side, long price, long qty) implements Command {}
+    record Submit(String requestId, String symbol, Side side, Long qty, Long price, Boolean canTake, Boolean canMake, Long minFill, Instant expiresAt)
+        implements Command {}
     record Cancel(String requestId, String symbol, long orderId) implements Command {}
     // symbol: null for all of them
     record CancelAll(String requestId, String symbol) implements Command {}
@@ -96,15 +96,18 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         try {
             switch (command) {
                 case Submit s -> {
-                    var order = new Order(s.side(), new PriceQty(s.price(), s.qty()));
+                    var order = new OrderRequest(s.symbol(), s.side(), s.qty(), s.price(), s.canTake(), s.canMake(), s.minFill(), s.expiresAt()).order();
                     out.add(new SubmitResult(s.requestId(), connection.submit(s.symbol(), order).orderId()));
                 }
                 case Cancel c -> out.add(new CancelResult(c.requestId(), connection.cancel(c.symbol(), c.orderId())));
                 case CancelAll c -> out.add(new CancelAllResult(c.requestId(), c.symbol() == null ? connection.cancelAll() : connection.cancelAll(c.symbol())));
                 case Reduce r -> out.add(new ReduceResult(r.requestId(), connection.reduce(r.symbol(), r.orderId(), r.qty())));
             }
-        } catch (IllegalArgumentException | IllegalStateException | NullPointerException e) {
+        } catch (IllegalArgumentException | IllegalStateException e) {
             out.add(new CommandError(command.requestId(), e.getMessage()));
+        } catch (NullPointerException e) {
+            // The message is the field's name
+            out.add(new CommandError(command.requestId(), "Missing " + e.getMessage()));
         }
     }
 

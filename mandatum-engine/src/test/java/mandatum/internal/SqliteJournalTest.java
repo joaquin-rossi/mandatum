@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
@@ -26,12 +28,16 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import mandatum.CancelReason;
 import mandatum.Candle;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
 import mandatum.Order;
+import mandatum.OrderDetails;
+import mandatum.OrderDetails.Status;
 import mandatum.Position;
 import mandatum.PriceQty;
 import mandatum.RejectReason;
@@ -46,6 +52,7 @@ class SqliteJournalTest {
     @TempDir
     Path dir;
     private Path file;
+    private volatile Instant now = Instant.parse("2026-03-01T12:00:00Z");
 
     @BeforeEach
     void setUp() {
@@ -56,7 +63,7 @@ class SqliteJournalTest {
         return new Order(side, new PriceQty(price, qty));
     }
 
-    private long query(String sql) throws SQLException {
+    private static long query(Path file, String sql) throws SQLException {
         try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file);
              var statement = connection.createStatement();
              var row = statement.executeQuery(sql)) {
@@ -64,10 +71,42 @@ class SqliteJournalTest {
         }
     }
 
-    private void execute(String... statements) throws SQLException {
+    private static void execute(Path file, String... statements) throws SQLException {
         try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file); var statement = connection.createStatement()) {
             for (var sql : statements) statement.execute(sql);
         }
+    }
+
+    private Path historyOf(String day) {
+        return dir.resolve("history").resolve(day + ".db");
+    }
+
+    private List<String> historyFiles() throws IOException {
+        try (var files = Files.list(dir.resolve("history"))) {
+            return files.map(f -> f.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    private Exchange open() {
+        return new ExchangeImpl(file, () -> now);
+    }
+
+    // Everything that can be read
+    private static List<Object> contents(Exchange exchange) {
+        var contents = new ArrayList<Object>(List.of(books(exchange)));
+        for (var name : TRADERS) {
+            var events = exchange.history().events(name, 10_000);
+            contents.add(events);
+            contents.add(exchange.history().positions(name));
+            contents.add(exchange.history().openOrders(name));
+            contents.add(events.stream().map(c -> exchange.history().order(name, c.event().orderId())).toList());
+        }
+        for (var symbol : SYMBOLS) {
+            contents.add(exchange.history().trades("alice", symbol, 10_000));
+            contents.add(exchange.history().candles(symbol, Duration.ofMinutes(5), Instant.EPOCH));
+            contents.add(exchange.history().candles(symbol, Duration.ofSeconds(1), Instant.EPOCH));
+        }
+        return contents;
     }
 
     private static Map<String, List<BookEvent.Rested>> books(Exchange exchange) {
@@ -167,40 +206,6 @@ class SqliteJournalTest {
     }
 
     @Test
-    void upgradingAddsTheTurnoverToTheCandles() throws SQLException {
-        List<Candle> candles;
-        try (var exchange = Exchange.open(file)) {
-            SYMBOLS.forEach(exchange.admin()::createSymbol);
-            operate(exchange, 300, 7);
-            candles = exchange.history().candles("SPY", Duration.ofMinutes(5), Instant.EPOCH);
-        }
-        assertFalse(candles.isEmpty());
-        execute("ALTER TABLE candle DROP COLUMN turnover", "ALTER TABLE symbol DROP COLUMN paused", "PRAGMA user_version = 5");
-
-        for (int i = 0; i < 2; i++) {
-            try (var exchange = Exchange.open(file)) {
-                assertEquals(candles, exchange.history().candles("SPY", Duration.ofMinutes(5), Instant.EPOCH));
-            }
-        }
-    }
-
-    @Test
-    void upgradingLeavesTheSymbolsWithoutDecimals() throws SQLException {
-        try (var exchange = Exchange.open(file)) {
-            exchange.admin().createSymbol("SPY", 2);
-        }
-        execute("ALTER TABLE symbol DROP COLUMN decimals", "ALTER TABLE symbol DROP COLUMN paused", "PRAGMA user_version = 4");
-
-        try (var exchange = Exchange.open(file)) {
-            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 0, false)), symbols(exchange));
-            exchange.admin().setDecimals("SPY", 2);
-        }
-        try (var exchange = Exchange.open(file)) {
-            assertEquals(List.of(new ExchangeEvent.SymbolCreated("SPY", 2, false)), symbols(exchange));
-        }
-    }
-
-    @Test
     void idsAreNotReused() {
         long rejected;
         try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice"); var bob = exchange.connectTrader("bob")) {
@@ -219,26 +224,14 @@ class SqliteJournalTest {
     }
 
     @Test
-    void openingDoesNotReadTheEvents() throws SQLException {
-        try (var exchange = Exchange.open(file)) {
-            SYMBOLS.forEach(exchange.admin()::createSymbol);
-            operate(exchange, 100, 3);
-        }
-        execute("UPDATE event SET type = 'Unreadable', time = ''");
-
-        try (var exchange = Exchange.open(file)) {
-            assertFalse(books(exchange).get("SPY").isEmpty());
-        }
-    }
-
-    @Test
     void operationsAreOnDiskBeforeAnyoneIsTold() throws Exception {
         try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
             exchange.admin().createSymbol("SPY");
+            var today = historyOf(HistoryWriter.day(Instant.now()).toString());
             var whenNotified = new ArrayList<Long>();
             alice.subscribe(e -> {
                 try {
-                    whenNotified.add(query("SELECT count(*) FROM event WHERE type = 'Submitted'"));
+                    whenNotified.add(query(today, "SELECT count(*) FROM \"order\""));
                 } catch (SQLException ex) {
                     throw new IllegalStateException(ex);
                 }
@@ -246,24 +239,8 @@ class SqliteJournalTest {
             alice.submit("SPY", order(SELL, 100, 1));
 
             assertEquals(List.of(1L), whenNotified);
-            assertEquals(1, query("SELECT count(*) FROM open_order"));
+            assertEquals(1, query(file, "SELECT count(*) FROM open_order"));
         }
-    }
-
-    @Test
-    void aFailedWriteStopsTheExchange() throws SQLException {
-        try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
-            exchange.admin().createSymbol("SPY");
-            var events = new ArrayList<TraderEvent>();
-            alice.subscribe(events::add);
-            execute("DROP TABLE open_order");
-
-            assertThrows(IllegalStateException.class, () -> alice.submit("SPY", order(SELL, 100, 1)));
-            assertThrows(IllegalStateException.class, () -> alice.submit("SPY", order(SELL, 100, 1)));
-            assertEquals(List.of(), events);
-        }
-        // The whole operation was undone
-        assertEquals(0, query("SELECT count(*) FROM event WHERE type = 'Submitted'"));
     }
 
     @Test
@@ -292,7 +269,7 @@ class SqliteJournalTest {
         try (var exchange = Exchange.open(file)) {
             assertEquals(books, books(exchange));
         }
-        assertEquals(0, query("SELECT count(*) FROM event WHERE type = 'Matched' AND participant = book_participant"));
+        for (var name : historyFiles()) assertEquals(0, query(dir.resolve("history").resolve(name), "SELECT count(*) FROM trade WHERE taker = maker"));
     }
 
     @Test
@@ -314,72 +291,227 @@ class SqliteJournalTest {
     }
 
     @Test
-    void upgradesTheFirstVersion() throws SQLException {
-        Map<String, List<BookEvent.Rested>> books;
-        try (var exchange = Exchange.open(file)) {
-            SYMBOLS.forEach(exchange.admin()::createSymbol);
-            operate(exchange, 300, 4);
-            books = books(exchange);
-        }
-        // What the first version wrote: only the events, without the reason of the cancels
-        long lastOrderId = query("SELECT max(order_id) FROM event WHERE type = 'Submitted'");
-        execute("DROP TABLE symbol", "DROP TABLE open_order", "DROP TABLE next_id", "DROP TABLE candle", "DROP TABLE position",
-            "UPDATE event SET reason = NULL WHERE type = 'Canceled'", "PRAGMA user_version = 1");
+    void aFailedWriteStopsTheExchange() throws SQLException {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            exchange.admin().createSymbol("SPY");
+            alice.submit("SPY", order(SELL, 100, 1));
+            var events = new ArrayList<TraderEvent>();
+            alice.subscribe(events::add);
+            events.clear();
+            execute(historyOf("2026-03-01"), "DROP TABLE trade");
 
-        try (var exchange = Exchange.open(file); var alice = exchange.connectTrader("alice")) {
-            assertEquals(books, books(exchange));
-            assertTrue(exchange.history().events("alice", 1_000).stream()
-                .anyMatch(c -> c.event() instanceof TraderEvent.Canceled e && e.reason() == CancelReason.REQUESTED));
-            assertEquals(lastOrderId + 1, alice.submit("SPY", order(SELL, 100, 1)).orderId());
+            try (var bob = exchange.connectTrader("bob")) {
+                assertThrows(IllegalStateException.class, () -> bob.submit("SPY", order(BUY, 100, 1)));
+                assertThrows(IllegalStateException.class, () -> bob.submit("SPY", order(BUY, 100, 1)));
+            }
+            assertEquals(List.of(), events);
         }
-        assertEquals(6, query("PRAGMA user_version"));
+        // The whole operation was undone
+        assertEquals(1, query(historyOf("2026-03-01"), "SELECT count(*) FROM \"order\""));
     }
 
     @Test
-    void upgradingBuildsTheCandles() throws SQLException {
-        var interval = Duration.ofMinutes(5);
-        List<Candle> candles;
-        try (var exchange = Exchange.open(file)) {
+    void theHistoryHasAFilePerDay() throws Exception {
+        now = Instant.parse("2026-03-01T23:59:59.999999Z");
+        long id;
+        List<Object> contents;
+        try (var exchange = open()) {
             SYMBOLS.forEach(exchange.admin()::createSymbol);
-            operate(exchange, 300, 5);
-            candles = exchange.history().candles("SPY", interval, Instant.EPOCH);
-        }
-        assertFalse(candles.isEmpty());
-        execute("DROP TABLE candle", "DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals",
-            "ALTER TABLE symbol DROP COLUMN paused", "PRAGMA user_version = 2");
-
-        // Once: the second time they are not added again
-        for (int i = 0; i < 2; i++) {
-            try (var exchange = Exchange.open(file)) {
-                assertEquals(candles, exchange.history().candles("SPY", interval, Instant.EPOCH));
+            operate(exchange, 200, 1);
+            try (var dave = exchange.connectTrader("dave")) {
+                id = dave.submit("SPY", order(BUY, 1, 3)).orderId();
             }
+            now = now.plusNanos(1_000);
+            operate(exchange, 200, 2);
+            // Nothing on the next day, and then an hour back
+            now = now.plus(Duration.ofDays(2));
+            operate(exchange, 200, 3);
+            now = now.minus(Duration.ofHours(1));
+            operate(exchange, 200, 4);
+            try (var dave = exchange.connectTrader("dave")) {
+                dave.cancel("SPY", id);
+            }
+
+            assertTrue(historyFiles().containsAll(List.of("2026-03-01.db", "2026-03-02.db", "2026-03-04.db")));
+            assertEquals(List.of(new TraderEvent.Canceled("SPY", id, 3, CancelReason.REQUESTED), new TraderEvent.Submitted("SPY", id, order(BUY, 1, 3))),
+                exchange.history().order("dave", id).orElseThrow().changes().reversed().stream().map(OrderDetails.Change::event).toList());
+            assertEquals(2, exchange.history().events("dave", 10).size());
+            contents = contents(exchange);
+        }
+        assertEquals(List.of("2026-03-01.db", "2026-03-02.db", "2026-03-04.db"), historyFiles());
+        assertEquals(contents, contentsAfterReopening());
+
+        // As much as one asks for, whatever the day
+        try (var exchange = open()) {
+            var all = exchange.history().events("alice", 10_000);
+            var pages = new ArrayList<OrderDetails.Change>();
+            while (pages.size() < all.size()) {
+                pages.addAll(exchange.history().events("alice", pages.isEmpty() ? Long.MAX_VALUE : pages.getLast().id(), 37));
+            }
+            assertEquals(all, pages);
+            var trades = exchange.history().trades("alice", "SPY", 10_000);
+            assertTrue(trades.size() > 20);
+            for (int limit = 1; limit < trades.size(); limit += 7) assertEquals(trades.subList(0, limit), exchange.history().trades("alice", "SPY", limit));
+            for (var trade : trades) assertEquals(trade, exchange.history().trade("alice", trade.tradeId()).orElseThrow());
+        }
+    }
+
+    private List<Object> contentsAfterReopening() {
+        try (var exchange = open()) {
+            return contents(exchange);
         }
     }
 
     @Test
-    void upgradingBuildsThePositions() throws SQLException {
-        var positions = new HashMap<String, List<Position>>();
-        try (var exchange = Exchange.open(file)) {
-            SYMBOLS.forEach(exchange.admin()::createSymbol);
-            operate(exchange, 300, 6);
-            for (var name : TRADERS) positions.put(name, exchange.history().positions(name));
-        }
-        assertFalse(positions.get("alice").isEmpty());
-        execute("DROP TABLE position", "ALTER TABLE symbol DROP COLUMN decimals", "ALTER TABLE symbol DROP COLUMN paused",
-            "PRAGMA user_version = 3");
+    void theFileOfAPastDayCanBeMovedAway() throws Exception {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice"); var bob = exchange.connectTrader("bob")) {
+            exchange.admin().createSymbol("SPY");
+            long first = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+            bob.submit("SPY", order(BUY, 100, 1));
+            now = now.plus(Duration.ofDays(1));
+            long second = bob.submit("SPY", order(BUY, 100, 1)).orderId();
+            assertTrue(exchange.history().trade("alice", 0).isPresent());
 
-        // Once: the second time they are not added again
-        for (int i = 0; i < 2; i++) {
-            try (var exchange = Exchange.open(file)) {
-                for (var name : TRADERS) assertEquals(positions.get(name), exchange.history().positions(name));
-            }
+            // Complete by itself
+            var away = Files.createDirectory(dir.resolve("away")).resolve("2026-03-01.db");
+            Files.move(historyOf("2026-03-01"), away);
+            assertEquals(1, query(away, "SELECT count(*) FROM trade"));
+
+            assertEquals(Optional.empty(), exchange.history().order("alice", first));
+            assertEquals(Optional.empty(), exchange.history().trade("alice", 0));
+            assertEquals(1, exchange.history().trades("alice", "SPY", 10).size());
+            assertEquals(Status.FILLED, exchange.history().order("bob", second).orElseThrow().status());
+            // What it led to is still there
+            assertEquals(List.of(new Position("SPY", -2)), exchange.history().positions("alice"));
+            assertEquals(3, exchange.history().openOrders("alice").getFirst().order().qty());
+
+            Files.move(away, historyOf("2026-03-01"));
+            assertTrue(exchange.history().trade("alice", 0).isPresent());
+        }
+    }
+
+    @Test
+    void theDayGoesOnIfItsFileIsDeleted() throws Exception {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            exchange.admin().createSymbol("SPY");
+            alice.submit("SPY", order(SELL, 100, 5));
+        }
+        Files.delete(historyOf("2026-03-01"));
+
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            assertEquals(1, exchange.history().openOrders("alice").size());
+            long id = alice.submit("SPY", order(SELL, 100, 5)).orderId();
+            assertEquals(1, id);
+            assertTrue(exchange.history().order("alice", id).isPresent());
+            assertEquals(1, exchange.history().events("alice", 10).size());
+        }
+    }
+
+    @Test
+    void whatTheStateLacksIsTakenFromTheHistory() throws Exception {
+        var older = dir.resolve("older.db");
+        List<Object> contents;
+        try (var exchange = open()) {
+            SYMBOLS.forEach(exchange.admin()::createSymbol);
+            operate(exchange, 100, 1);
+        }
+        Files.copy(file, older);
+        try (var exchange = open(); var alice = exchange.connectTrader("alice"); var bob = exchange.connectTrader("bob")) {
+            operate(exchange, 200, 2);
+            now = now.plus(Duration.ofDays(1));
+            operate(exchange, 200, 3);
+            alice.submit("SPY", new Order(SELL, 2, 200L, true, true, 0, now.plusSeconds(60)));
+            alice.submit("SPY", new Order(SELL, 2, 200L, false, true, 0, now.plusSeconds(3_600)));
+            bob.submit("SPY", new Order(BUY, 1_000, 150L, true, false, 1, null));
+            contents = contents(exchange);
+        }
+        Files.move(older, file, StandardCopyOption.REPLACE_EXISTING);
+
+        assertEquals(contents, contentsAfterReopening());
+        assertEquals(contents, contentsAfterReopening());
+    }
+
+    @Test
+    void ordersExpireAfterReopening() {
+        var expiresAt = now.plusSeconds(60);
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            exchange.admin().createSymbol("SPY");
+            alice.submit("SPY", new Order(SELL, 5, 100L, true, true, 0, expiresAt));
+        }
+        now = expiresAt;
+        try (var exchange = open(); var bob = exchange.connectTrader("bob")) {
+            assertEquals(0, bob.submit("SPY", order(BUY, 100, 5)).filled());
+            var canceled = exchange.history().events("alice", 1).getFirst();
+            assertEquals(new TraderEvent.Canceled("SPY", 0, 5, CancelReason.EXPIRED), canceled.event());
+            assertEquals(expiresAt, canceled.time());
+        }
+    }
+
+    @Test
+    void refusesTheHistoryOfAnother() throws IOException {
+        try (var exchange = open(); var alice = exchange.connectTrader("alice")) {
+            exchange.admin().createSymbol("SPY");
+            alice.submit("SPY", order(SELL, 100, 1));
+        }
+        Files.delete(file);
+
+        var error = assertThrows(IllegalStateException.class, this::open);
+        assertTrue(error.getMessage().contains(dir.resolve("history").toString()), error.getMessage());
+        assertThrows(IllegalStateException.class, this::open);
+    }
+
+    // version-6.db was written by that version, with events of two days
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6})
+    void upgradesFromEveryVersion(int version) throws Exception {
+        try (var old = getClass().getResourceAsStream("/version-6.db")) {
+            Files.copy(old, file);
+        }
+        if (version <= 5) execute(file, "ALTER TABLE symbol DROP COLUMN paused");
+        if (version <= 4) execute(file, "ALTER TABLE symbol DROP COLUMN decimals");
+        if (version <= 3) execute(file, "DROP TABLE position");
+        if (version <= 2) execute(file, "DROP TABLE candle");
+        if (version == 1) execute(file, "DROP TABLE symbol", "DROP TABLE open_order", "DROP TABLE next_id", "UPDATE event SET reason = NULL WHERE type = 'Canceled'");
+        execute(file, "PRAGMA user_version = " + version);
+        // As if it had not ended the first time
+        Files.createDirectory(dir.resolve("history.upgrading"));
+        Files.writeString(dir.resolve("history.upgrading").resolve("2026-12-23.db"), "half");
+
+        now = Instant.parse("2026-12-24T23:00:00Z");
+        List<Object> contents;
+        try (var exchange = open()) {
+            assertEquals(List.of(
+                new ExchangeEvent.SymbolCreated("SPY", version > 4 ? 2 : 0, false),
+                new ExchangeEvent.SymbolCreated("QQQ", 0, false),
+                new ExchangeEvent.SymbolCreated("IWM", version > 4 ? 4 : 0, version > 5)), symbols(exchange));
+            assertEquals(47, books(exchange).values().stream().mapToInt(List::size).sum());
+            assertEquals(List.of(new Position("IWM", -54), new Position("QQQ", -4), new Position("SPY", 35)), exchange.history().positions("alice"));
+            assertEquals(List.of(new Position("IWM", 68), new Position("QQQ", 19), new Position("SPY", -63)), exchange.history().positions("bob"));
+            assertEquals(List.of(new Position("IWM", -14), new Position("QQQ", -15), new Position("SPY", 28)), exchange.history().positions("carol"));
+
+            var trades = SYMBOLS.stream().flatMap(s -> exchange.history().trades("alice", s, 1_000).stream()).toList();
+            assertEquals(136, trades.size());
+            var candles = SYMBOLS.stream().flatMap(s -> exchange.history().candles(s, Duration.ofMinutes(5), Instant.EPOCH).stream()).toList();
+            assertEquals(136, candles.stream().mapToLong(Candle::trades).sum());
+            assertEquals(trades.stream().mapToLong(t -> t.fill().price() * t.fill().qty()).sum(), candles.stream().mapToLong(Candle::turnover).sum());
+            contents = contents(exchange);
+        }
+        assertEquals(7, query(file, "PRAGMA user_version"));
+        assertEquals(List.of("2026-12-23.db", "2026-12-24.db"), historyFiles());
+        assertFalse(Files.exists(dir.resolve("history.upgrading")));
+        assertEquals(contents, contentsAfterReopening());
+
+        try (var exchange = open(); var alice = exchange.connectTrader("alice"); var dave = exchange.connectTrader("dave")) {
+            assertEquals(250, alice.submit("SPY", order(SELL, 1, 1)).orderId());
+            dave.submit("QQQ", new Order(BUY, 1, null, true, false, 1, null));
+            assertTrue(exchange.history().trade("dave", 136).isPresent());
         }
     }
 
     @Test
     void refusesANewerVersion() throws SQLException {
         Exchange.open(file).close();
-        execute("PRAGMA user_version = 99");
+        execute(file, "PRAGMA user_version = 99");
 
         assertThrows(IllegalStateException.class, () -> Exchange.open(file));
     }

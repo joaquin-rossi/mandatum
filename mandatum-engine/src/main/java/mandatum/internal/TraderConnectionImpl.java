@@ -62,7 +62,7 @@ class TraderConnectionImpl implements TraderConnection {
             var open = book.restingOrders().stream().filter(r -> r.participant().equals(participant)).toList();
             return exchange.inOrder(() -> {
                 for (var r : open) {
-                    listener.send(new TraderEvent.Open(r.symbol(), r.orderId(), r.side(), r.order()));
+                    listener.send(new TraderEvent.Open(r.symbol(), r.orderId(), r.side(), r.order(), r.expiresAt()));
                 }
                 listener.pendingSymbols.remove(book.symbol());
             });

@@ -2,6 +2,7 @@ package mandatum.web.controller;
 
 import java.io.Serializable;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -21,6 +22,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import mandatum.web.WebUser;
 import mandatum.web.client.MandatumClient;
 import mandatum.web.client.MarketData;
+import mandatum.web.client.NewOrder;
 import mandatum.web.client.OpenOrder;
 import mandatum.web.client.Position;
 import mandatum.web.view.Format;
@@ -42,7 +44,13 @@ public class TradingController {
     }
 
     // What the order form is filled with when the order was not accepted
-    public record OrderInput(String side, BigDecimal price, Long qty) implements Serializable {}
+    public record OrderInput(String side, Long qty, BigDecimal price, boolean canTake, boolean canMake, Long minFill, Instant expiresAt) implements Serializable {
+        static final OrderInput EMPTY = new OrderInput("BUY", null, null, true, true, null, null);
+
+        NewOrder order(String symbol, int decimals) {
+            return new NewOrder(symbol, side, qty == null ? 0 : qty, price == null ? null : units(price, decimals), canTake, canMake, minFill == null ? 0 : minFill, expiresAt);
+        }
+    }
 
     private static final int POSITIONS_PAGE = 10, ORDERS_PAGE = 10, ACTIVITY_PAGE = 10;
 
@@ -96,30 +104,30 @@ public class TradingController {
 
     @PostMapping("/orders")
     String submit(@AuthenticationPrincipal WebUser user,
-                  @RequestParam String symbol, @RequestParam String side,
-                  @RequestParam BigDecimal price, @RequestParam long qty, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+                  @RequestParam String symbol, OrderInput input, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             var book = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol));
-            long units = units(price, book.decimals());
-            var result = client.submit(user.getToken(), symbol, side, units, qty);
+            var order = input.order(symbol, book.decimals());
+            var result = client.submit(user.getToken(), order);
             redirect.addFlashAttribute("notice", new OrderNotice(false, "", result.orderId(),
-                " submitted: " + Format.side(side) + " " + Format.number(qty) + " " + symbol + " @ " + Format.price(units, book.decimals()), result.selfTrades()));
+                " submitted: " + Format.side(order.side()) + " " + Format.number(order.qty()) + " " + symbol
+                    + (order.price() == null ? " at any price" : " @ " + Format.price(order.price(), book.decimals()))
+                    + (result.filled() > 0 || !order.canMake() ? ". " + Format.number(result.filled()) + " traded" : ""), result.selfTrades()));
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("orderError", e.getMessage());
-            redirect.addFlashAttribute("order", new OrderInput(side, price, qty));
+            redirect.addFlashAttribute("order", input);
         }
         return "redirect:" + safe(back);
     }
 
     // Empty when the order would not be accepted
     @GetMapping("/estimate")
-    String estimate(@AuthenticationPrincipal WebUser user, @RequestParam String symbol, @RequestParam String side,
-                    @RequestParam BigDecimal price, @RequestParam long qty, Model model) {
+    String estimate(@AuthenticationPrincipal WebUser user, @RequestParam String symbol, OrderInput input, Model model) {
         var book = market.book(symbol);
-        if (book.isPresent() && price.signum() > 0 && qty > 0) {
+        if (book.isPresent() && (input.price() != null || !input.canMake())) {
             try {
                 var own = client.openOrders(user.getToken()).stream().filter(o -> o.symbol().equals(symbol)).toList();
-                model.addAttribute("estimate", OrderEstimate.of(book.get().depth(), own, side, units(price, book.get().decimals()), qty));
+                model.addAttribute("estimate", OrderEstimate.of(book.get().depth(), own, input.order(symbol, book.get().decimals())));
                 model.addAttribute("decimals", book.get().decimals());
             } catch (MandatumClient.RequestFailedException e) {
                 // Sending the order tells why

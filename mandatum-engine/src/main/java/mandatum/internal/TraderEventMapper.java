@@ -11,8 +11,8 @@ final class TraderEventMapper {
         switch (event) {
             case BookEvent.Submitted e -> consumer.accept(e.participant(), new TraderEvent.Submitted(e.symbol(), e.orderId(), e.order()));
             case BookEvent.Matched e -> {
-                consumer.accept(e.bookOrder().participant(), filled(e, e.bookOrder()));
-                consumer.accept(e.incomingOrder().participant(), filled(e, e.incomingOrder()));
+                consumer.accept(e.maker().participant(), filled(e, e.maker()));
+                consumer.accept(e.taker().participant(), filled(e, e.taker()));
             }
             case BookEvent.Reduced e -> consumer.accept(e.participant(), new TraderEvent.Reduced(e.symbol(), e.orderId(), e.remaining()));
             case BookEvent.Canceled e -> consumer.accept(e.participant(), new TraderEvent.Canceled(e.symbol(), e.orderId(), e.remaining(), e.reason()));

@@ -8,9 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -100,8 +104,8 @@ class ExchangeTest {
         alice.subscribe(events::add);
 
         assertEquals(List.of(
-            new TraderEvent.Open("SPY", a, SELL, new PriceQty(100, 3)),
-            new TraderEvent.Open("QQQ", b, BUY, new PriceQty(50, 1))), events);
+            new TraderEvent.Open("SPY", a, SELL, new PriceQty(100, 3), null),
+            new TraderEvent.Open("QQQ", b, BUY, new PriceQty(50, 1), null)), events);
     }
 
     @Test
@@ -179,7 +183,7 @@ class ExchangeTest {
         bob.subscribe(events::add);
 
         exchange.admin().setPaused("SPY", true);
-        assertEquals(new SubmitResult(second + 1, RejectReason.SYMBOL_PAUSED, List.of()), bob.submit("SPY", order(BUY, 100, 5)));
+        assertEquals(new SubmitResult(second + 1, RejectReason.SYMBOL_PAUSED, 0, List.of()), bob.submit("SPY", order(BUY, 100, 5)));
         assertEquals(List.of(new TraderEvent.Rejected("SPY", second + 1, order(BUY, 100, 5), RejectReason.SYMBOL_PAUSED)), events);
         assertTrue(alice.reduce("SPY", first, 2));
         assertTrue(alice.cancel("SPY", second));
@@ -268,7 +272,23 @@ class ExchangeTest {
     void submitTellsWhatHappened() {
         long old = alice.submit("SPY", order(SELL, 100, 5)).orderId();
 
-        assertEquals(new SubmitResult(old + 1, null, List.of(old)), alice.submit("SPY", order(BUY, 100, 5)));
-        assertEquals(new SubmitResult(old + 2, RejectReason.UNKNOWN_SYMBOL, List.of()), alice.submit("XXX", order(BUY, 100, 5)));
+        assertEquals(new SubmitResult(old + 1, null, 0, List.of(old)), alice.submit("SPY", order(BUY, 100, 5)));
+        assertEquals(new SubmitResult(old + 2, null, 5, List.of()), bob.submit("SPY", order(SELL, 100, 7)));
+        assertEquals(new SubmitResult(old + 3, RejectReason.UNKNOWN_SYMBOL, 0, List.of()), alice.submit("XXX", order(BUY, 100, 5)));
+    }
+
+    @Test
+    void anOrderIsCanceledWhenItExpires() throws InterruptedException {
+        var expiresAt = Instant.now().plusMillis(150).truncatedTo(ChronoUnit.MICROS);
+        var events = new LinkedBlockingQueue<TraderEvent>();
+        alice.subscribe(events::add);
+
+        long id = alice.submit("SPY", new Order(BUY, 5, 100L, true, true, 0, expiresAt)).orderId();
+        assertEquals(List.of(new TraderEvent.Open("SPY", id, BUY, new PriceQty(100, 5), expiresAt)), exchange.history().openOrders("alice"));
+
+        events.take();
+        assertEquals(new TraderEvent.Canceled("SPY", id, 5, CancelReason.EXPIRED), events.poll(5, TimeUnit.SECONDS));
+        assertFalse(Instant.now().isBefore(expiresAt));
+        assertEquals(List.of(), exchange.history().openOrders("alice"));
     }
 }

@@ -12,6 +12,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import mandatum.Side;
+import mandatum.CancelReason;
 import mandatum.EventSubscription;
 import mandatum.SymbolEvent;
 
@@ -72,6 +73,8 @@ class EventSymbolView implements BiConsumer<Instant, BookEvent> {
             case BookEvent.Matched e -> matched(time, e);
             case BookEvent.Rested e -> deliver(added(e));
             case BookEvent.Reduced e -> deliver(new SymbolEvent.OrderModified(e.symbol(), e.orderId(), e.remaining()));
+            // It was not on the book
+            case BookEvent.Canceled e when e.reason() == CancelReason.CANNOT_MAKE -> {}
             case BookEvent.Canceled e -> deliver(new SymbolEvent.OrderDeleted(e.symbol(), e.orderId()));
             case BookEvent.LevelChanged e -> levelChanged(e);
             default -> {}
@@ -79,9 +82,9 @@ class EventSymbolView implements BiConsumer<Instant, BookEvent> {
     }
 
     private void matched(Instant time, BookEvent.Matched e) {
-        deliver(new SymbolEvent.Trade(e.symbol(), e.tradeId(), e.fill(), e.aggressorSide(), time));
+        deliver(new SymbolEvent.Trade(e.symbol(), e.tradeId(), e.fill(), e.takerSide(), time));
 
-        var book = e.bookOrder();
+        var book = e.maker();
         deliver(new SymbolEvent.OrderExecuted(e.symbol(), book.orderId(), e.tradeId(), e.fill(), book.remaining()));
     }
 

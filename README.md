@@ -1,0 +1,13 @@
+# mandatum
+
+Order matching exchange. Java 21, Gradle, Spring Boot.
+
+- `mandatum-engine`: price-time priority order books, persisted in SQLite
+- `mandatum-server`: REST, SSE and WebSocket API
+- `mandatum-web`: web client
+
+```
+docker compose up             # API on :8080, web on :8081 (admin/admin)
+python3 scripts/bots.py       # two bots trading SPY
+gradle :mandatum-engine:test
+```

@@ -7,9 +7,11 @@ import java.util.function.Consumer;
 
 import mandatum.internal.ExchangeFactory;
 
-// With create() everything is in memory and lost at the end. With open(file) every operation is also recorded in
-// a SQLite database, and opening it again restores the symbols and books; the history is looked up there. Operations
-// return, and their events are sent, once they are on disk. An operation made from inside a listener is the exception: it returns right away.
+// With create() everything is in memory and lost at the end. With open(file) every operation is also recorded, and
+// opening it again restores the symbols and books. The file has only the current state; the history is in the history
+// directory next to it, with a SQLite database per day (UTC). Those of past days can be moved or deleted at any time.
+// Operations return, and their events are sent, once they are on disk. An operation made from inside a listener is
+// the exception: it returns right away.
 public interface Exchange extends AutoCloseable {
     static Exchange create() {
         return ExchangeFactory.create();

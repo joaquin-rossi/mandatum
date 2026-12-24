@@ -41,11 +41,17 @@ public record TraderEventLine(Instant time, String type, String label, String sy
 
     private static String describe(String type, JsonNode e, int decimals) {
         return switch (type) {
-            case "Submitted" -> Format.side(e.get("order").get("side").asString()) + " " + qtyAtPrice(e.get("order").get("limit"), decimals);
+            case "Submitted" -> Format.side(e.get("order").get("side").asString()) + " " + (e.get("order").get("price").isNull()
+                ? Format.number(e.get("order").get("qty").asLong()) + " at any price" : qtyAtPrice(e.get("order"), decimals));
             case "Filled" -> qtyAtPrice(e.get("fill"), decimals) + left(e);
             case "Reduced" -> "to " + Format.number(e.get("remaining").asLong());
             case "Canceled" -> Format.number(e.get("remaining").asLong()) + " unfilled"
-                + (e.get("reason").asString().equals("SELF_TRADE") ? ", to avoid trading with your own newer order" : "");
+                + switch (e.get("reason").asString()) {
+                    case "SELF_TRADE" -> ", to avoid trading with your own newer order";
+                    case "CANNOT_MAKE" -> ", as it could not stay on the book";
+                    case "EXPIRED" -> ", as it expired";
+                    default -> "";
+                };
             case "Rejected", "CancelRejected", "ReduceRejected" -> Format.reason(e.get("reason").asString());
             default -> "";
         };

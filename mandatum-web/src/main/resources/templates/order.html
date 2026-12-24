@@ -14,7 +14,7 @@
         <div class="order-head">
             <div>
                 <strong th:text="${@fmt.status(details.status, details.filled)}">Open</strong>
-                <span class="muted" th:text="${@fmt.number(details.filled)} + ' of ' + ${@fmt.number(details.qty)} + ' filled'
+                <span class="muted" th:text="${@fmt.number(details.filled)} + ' of ' + ${@fmt.number(details.order.qty)} + ' filled'
                     + (${details.unfilled > 0} ? ' · ' + ${@fmt.number(details.unfilled)} + (${details.open} ? ' reduced' : ' canceled') : '')">3 of 10 filled</span>
             </div>
             <div class="order-actions" th:if="${details.open}">
@@ -31,12 +31,15 @@
         </div>
         <dl class="facts">
             <div><dt>Symbol</dt><dd><a th:href="@{/market/{s}(s=${details.symbol})}" th:text="${details.symbol}"></a></dd></div>
-            <div><dt>Side</dt><dd th:text="${@fmt.side(details.side)}" th:classappend="${details.side == 'BUY'} ? 'bid' : 'ask'"></dd></div>
-            <div><dt>Quantity</dt><dd th:text="${@fmt.number(details.qty)}"></dd></div>
-            <div><dt>Limit price</dt><dd th:text="${@fmt.price(details.symbol, details.price)}"></dd></div>
+            <div><dt>Side</dt><dd th:text="${@fmt.side(details.order.side)}" th:classappend="${details.order.side == 'BUY'} ? 'bid' : 'ask'"></dd></div>
+            <div><dt>Quantity</dt><dd th:text="${@fmt.number(details.order.qty)}"></dd></div>
+            <div><dt>Price</dt><dd th:text="${details.order.price} ? ${@fmt.price(details.symbol, details.order.price)} : 'Any'"></dd></div>
             <div th:if="${details.open or details.status != 'CANCELED'}"><dt>Remaining</dt><dd th:text="${@fmt.number(details.remaining)}"></dd></div>
             <div th:unless="${details.open or details.status != 'CANCELED'}"><dt>Canceled</dt><dd th:text="${@fmt.number(details.unfilled)}"></dd></div>
             <div><dt>Average price</dt><dd th:text="${details.averagePrice != null} ? ${@fmt.average(details.symbol, details.averagePrice)} : '–'"></dd></div>
+            <div><dt>Trades on entry</dt><dd th:text="${!details.order.canTake} ? 'No' : (${details.order.minFill > 0} ? 'At least ' + ${@fmt.number(details.order.minFill)} : 'Yes')"></dd></div>
+            <div><dt>Stays on the book</dt><dd th:text="${details.order.canMake} ? 'Yes' : 'No'"></dd></div>
+            <div><dt>Expires</dt><dd><th:block th:if="${details.order.expiresAt}"><time th:replace="~{fragments/layout :: local-time(${details.order.expiresAt})}"></time></th:block><th:block th:unless="${details.order.expiresAt}">Never</th:block></dd></div>
         </dl>
     </section>
 

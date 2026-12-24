@@ -10,36 +10,41 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.LinkedBlockingQueue;
 
 import mandatum.ExchangeHistory;
 
-// Records the events in a SQLite database. One thread writes whatever is queued in a single
-// transaction, which waits for the disk once for all of it, and only then runs the actions. So the
-// books never wait for the disk, and many operations share each wait.
+// Records the events in SQLite databases: the history, with a file per day, and in another the state they lead to.
+// One thread writes whatever is queued together, which waits for the disk once for all of it, and only then
+// runs the actions. So the books never wait for the disk, and many operations share each wait.
+// The history goes first and is what counts. The state does not wait for the disk: what it lacks after a power
+// cut is taken from the history.
 // After a failed write no more operations are accepted.
 class SqliteJournal implements Journal {
-    private static final int VERSION = 6;
+    private static final int VERSION = 7;
     private static final int MAX_BATCH = 1_000;
+    private static final int UPGRADE_BATCH = 10_000;
 
     private record Item(Entry entry, Runnable then, CompletableFuture<Void> done) {}
 
     private static final Item STOP = new Item(null, null, null);
 
     private final Path file;
+    private final Path historyDir;
     private final FileChannel lock;
     private final Connection connection;
-    private final PreparedStatement insert;
     private final StateTables tables;
     private final CandleTable candles;
     private final PositionTable positions;
+    private final HistoryDays days;
+    private final HistoryWriter historyWriter;
     private final State recovered;
     private final SqliteHistory history;
     private final LinkedBlockingQueue<Item> queue = new LinkedBlockingQueue<>();
@@ -50,18 +55,23 @@ class SqliteJournal implements Journal {
 
     SqliteJournal(Path file) {
         this.file = file.toAbsolutePath();
+        historyDir = this.file.resolveSibling("history");
         FileChannel lock = null;
         Connection connection = null;
         try {
             Files.createDirectories(this.file.getParent());
             lock = lock();
-            connection = connect();
-            insert = EventTable.prepareInsert(connection);
+            prepare();
+            connection = connect(this.file);
+            this.connection = connection;
             tables = new StateTables(connection);
-            recovered = tables.read(connection);
             candles = new CandleTable(connection);
             positions = new PositionTable(connection);
-            history = new SqliteHistory(connectReader());
+            days = new HistoryDays(connection);
+            historyWriter = new HistoryWriter(historyDir, days);
+            catchUp();
+            recovered = tables.read(connection);
+            history = new SqliteHistory(connectReader(this.file), historyDir, days);
         } catch (IOException | SQLException e) {
             closeQuietly(connection);
             unlock(lock);
@@ -72,7 +82,6 @@ class SqliteJournal implements Journal {
             throw e;
         }
         this.lock = lock;
-        this.connection = connection;
         writer = Thread.ofPlatform().name("journal-writer").daemon().start(this::writeLoop);
     }
 
@@ -161,7 +170,7 @@ class SqliteJournal implements Journal {
         closeQuietly(lock);
     }
 
-    private Connection connect() throws SQLException {
+    static Connection connect(Path file) throws SQLException {
         var connection = DriverManager.getConnection("jdbc:sqlite:" + file);
         try (var statement = connection.createStatement()) {
             statement.execute("PRAGMA busy_timeout = 5000");
@@ -169,8 +178,6 @@ class SqliteJournal implements Journal {
             // A commit returns when it is on disk; macOS needs fullfsync for that
             statement.execute("PRAGMA synchronous = FULL");
             statement.execute("PRAGMA fullfsync = ON");
-
-            upgrade(connection);
             return connection;
         } catch (SQLException e) {
             closeQuietly(connection);
@@ -179,7 +186,7 @@ class SqliteJournal implements Journal {
     }
 
     // Separate, so looking something up does not hold the writes
-    private Connection connectReader() throws SQLException {
+    static Connection connectReader(Path file) throws SQLException {
         var connection = DriverManager.getConnection("jdbc:sqlite:" + file);
         try (var statement = connection.createStatement()) {
             statement.execute("PRAGMA busy_timeout = 5000");
@@ -191,34 +198,121 @@ class SqliteJournal implements Journal {
         }
     }
 
-    // Creates what is missing. The first version had only the events, the second no candles and the third no
-    // positions: they are built from the events, once. The fourth had no decimals, and
-    // the fifth could not pause symbols and had no turnover in the candles, which are built again.
-    private static void upgrade(Connection connection) throws SQLException {
-        try (var statement = connection.createStatement()) {
-            statement.execute("BEGIN IMMEDIATE");
-            int version;
+    private void prepare() throws SQLException, IOException {
+        // It takes the place of the history once the rest is upgraded too
+        var upgraded = file.resolveSibling("history.upgrading");
+        int version;
+        try (var connection = connect(file); var statement = connection.createStatement()) {
             try (var row = statement.executeQuery("PRAGMA user_version")) {
                 version = row.getInt(1);
             }
             if (version > VERSION) throw new SQLException("Written by a newer version: " + version);
+            if (version < VERSION && !historyFiles(historyDir).isEmpty()) {
+                throw new IllegalStateException("The history is not of " + file + ": move or delete " + historyDir);
+            }
+            if (version == 0) {
+                statement.execute("BEGIN IMMEDIATE");
+                createTables(connection);
+                statement.execute("PRAGMA user_version = " + VERSION);
+                statement.execute("COMMIT");
+            } else if (version < VERSION) {
+                // What an upgrade that did not end left
+                deleteDir(upgraded);
+                upgrade(connection, version, upgraded);
+            }
+        }
+        if (Files.exists(upgraded)) {
+            Files.deleteIfExists(historyDir);
+            Files.move(upgraded, historyDir);
+        }
+        if (version > 0 && version < VERSION) compact();
+    }
 
-            if (version <= 5) statement.execute("DROP TABLE IF EXISTS candle");
-            EventTable.create(connection);
-            StateTables.create(connection);
-            CandleTable.create(connection);
-            PositionTable.create(connection);
+    // In a new connection, as it needs one without statements
+    private void compact() throws SQLException {
+        try (var connection = connect(file); var statement = connection.createStatement()) {
+            statement.execute("VACUUM");
+        }
+    }
+
+    private static void createTables(Connection connection) throws SQLException {
+        StateTables.create(connection);
+        CandleTable.create(connection);
+        PositionTable.create(connection);
+    }
+
+    // Until version 6 every event was in a table here. The rest is built again from them, except the symbols: the
+    // first version had only the events, the fourth no decimals yet, and the fifth could not pause.
+    private static void upgrade(Connection connection, int version, Path historyDir) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            statement.execute("BEGIN IMMEDIATE");
             if (version >= 2 && version <= 4) statement.execute("ALTER TABLE symbol ADD COLUMN decimals INTEGER NOT NULL DEFAULT 0");
             if (version >= 2 && version <= 5) statement.execute("ALTER TABLE symbol ADD COLUMN paused INTEGER NOT NULL DEFAULT 0");
+            for (var table : List.of("open_order", "next_id", "candle", "position")) statement.execute("DROP TABLE IF EXISTS " + table);
+            createTables(connection);
+
+            var tables = new StateTables(connection);
+            var candles = new CandleTable(connection);
+            var positions = new PositionTable(connection);
+            var days = new HistoryDays(connection);
             if (version == 1) {
-                var tables = new StateTables(connection);
-                EventTable.readAll(connection, tables::apply);
-                tables.saveIds();
+                for (var symbol : OldEvents.symbols(connection)) {
+                    tables.apply(new Entry(Instant.EPOCH, new ExchangeUpdate.SymbolCreated(symbol, 0, false), List.of()));
+                }
             }
-            if (version >= 1 && version <= 5) EventTable.readTrades(connection, new CandleTable(connection)::apply);
-            if (version >= 1 && version <= 3) EventTable.readTrades(connection, new PositionTable(connection)::apply);
+
+            var pending = new ArrayList<Recorded>();
+            try (var history = new HistoryWriter(historyDir, days)) {
+                OldEvents.read(connection, (id, time, event) -> {
+                    var entry = new Entry(time, null, List.of(event));
+                    tables.apply(entry);
+                    candles.apply(entry);
+                    positions.apply(entry);
+                    if (!HistoryTables.includes(event)) return;
+                    pending.add(new Recorded(id, time, event));
+                    if (pending.size() < UPGRADE_BATCH) return;
+                    history.write(pending);
+                    tables.saveProgress(pending.getLast().seq());
+                    pending.clear();
+                });
+                history.write(pending);
+                if (!pending.isEmpty()) tables.saveProgress(pending.getLast().seq());
+            }
+            days.save();
+            statement.execute("DROP TABLE event");
             statement.execute("PRAGMA user_version = " + VERSION);
             statement.execute("COMMIT");
+        }
+    }
+
+    private static List<Path> historyFiles(Path dir) throws IOException {
+        if (Files.notExists(dir)) return List.of();
+        try (var files = Files.list(dir)) {
+            return files.filter(f -> f.getFileName().toString().endsWith(".db")).sorted().toList();
+        }
+    }
+
+    private static void deleteDir(Path dir) throws IOException {
+        if (Files.notExists(dir)) return;
+        try (var files = Files.list(dir)) {
+            for (var f : files.toList()) Files.delete(f);
+        }
+        Files.delete(dir);
+    }
+
+    // With what is in the history but did not get to the state
+    private void catchUp() throws SQLException, IOException {
+        var from = HistoryWriter.file(historyDir, days.last().orElse(LocalDate.EPOCH));
+        for (var f : historyFiles(historyDir)) {
+            if (f.compareTo(from) < 0) continue;
+            List<Recorded> missing;
+            try (var reader = connectReader(f)) {
+                missing = HistoryTables.after(reader, tables.lastSeq());
+            }
+            if (missing.isEmpty()) continue;
+            var day = LocalDate.parse(f.getFileName().toString().replace(".db", ""));
+            for (var r : missing) days.add(day, r);
+            saveState(HistoryTables.operations(missing), missing.getLast().seq());
         }
     }
 
@@ -245,25 +339,53 @@ class SqliteJournal implements Journal {
             failQueued();
             // After a failure what is recorded can still be read, until close()
             if (failure == null) closeQuietly(history);
+            closeQuietly(historyWriter);
             closeQuietly(connection);
             unlock(lock);
         }
     }
 
     private void write(List<Item> batch) throws SQLException {
-        var entries = batch.stream().map(Item::entry).filter(Objects::nonNull).toList();
-        if (entries.isEmpty()) return;
+        var symbols = new ArrayList<Entry>();
+        var operations = new ArrayList<Entry>();
+        var events = new ArrayList<Recorded>();
+        long seq = tables.lastSeq();
+        for (var item : batch) {
+            var entry = item.entry();
+            if (entry == null) continue;
+            (entry.symbol() == null ? operations : symbols).add(entry);
+            for (var event : entry.events()) {
+                if (HistoryTables.includes(event)) events.add(new Recorded(++seq, entry.time(), event));
+            }
+        }
+        if (!symbols.isEmpty()) saveSymbols(symbols);
+        if (events.isEmpty()) return;
+        historyWriter.write(events);
+        saveState(operations, seq);
+    }
 
+    // They are only here, so they have to be on disk; and before the history, which may have orders of a new one
+    private void saveSymbols(List<Entry> entries) throws SQLException {
         try (var statement = connection.createStatement()) {
+            statement.execute("PRAGMA synchronous = FULL");
+            statement.execute("BEGIN IMMEDIATE");
+            for (var entry : entries) tables.apply(entry);
+            statement.execute("COMMIT");
+        }
+    }
+
+    private void saveState(List<Entry> operations, long lastSeq) throws SQLException {
+        try (var statement = connection.createStatement()) {
+            statement.execute("PRAGMA synchronous = NORMAL");
             // Immediate: waits for its turn when another connection is writing
             statement.execute("BEGIN IMMEDIATE");
-            for (var entry : entries) {
-                EventTable.insert(insert, entry);
+            for (var entry : operations) {
                 tables.apply(entry);
                 candles.apply(entry);
                 positions.apply(entry);
             }
-            tables.saveIds();
+            days.save();
+            tables.saveProgress(lastSeq);
             statement.execute("COMMIT");
         }
     }

@@ -7,7 +7,7 @@ public record TradeDetails(
     long tradeId,
     String symbol,
     PriceQty fill,
-    Side aggressorSide,
+    Side takerSide,
     Instant time,
     List<Long> orderIds
 ) {

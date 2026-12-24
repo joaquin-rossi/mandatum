@@ -1,5 +1,7 @@
 package mandatum.internal;
 
+import java.time.Instant;
+
 import mandatum.Side;
 
 import lombok.AllArgsConstructor;
@@ -15,4 +17,6 @@ class BookOrder {
     private final Side side;
     private final long price;
     private long remaining;
+    // Null if it never does
+    private final Instant expiresAt;
 }

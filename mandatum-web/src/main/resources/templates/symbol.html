@@ -7,7 +7,7 @@
     <div class="page-title">
         <h1><a th:href="@{/}" class="crumb">Market</a> / <span th:text="${book.symbol}">SPY</span></h1>
         <div class="last" data-live="last" th:data-topics="'symbol:' + ${book.symbol}" th:with="t=${book.lastTrade}">
-            <span class="muted">Last</span> <strong th:text="${@fmt.price(t?.price, decimals)}" th:classappend="${t} ? (${t.aggressorSide == 'BUY'} ? 'bid' : 'ask')">502</strong>
+            <span class="muted">Last</span> <strong th:text="${@fmt.price(t?.price, decimals)}" th:classappend="${t} ? (${t.takerSide == 'BUY'} ? 'bid' : 'ask')">502</strong>
             <span th:if="${book.paused}" class="paused">Paused</span>
         </div>
         <div class="title-actions" data-live="actions" th:data-topics="'symbol:' + ${book.symbol}">
@@ -178,15 +178,31 @@
             </div>
             <fieldset class="side">
                 <legend>Side</legend>
-                <label class="side-buy"><input type="radio" name="side" value="BUY" th:checked="${order?.side != 'SELL'}">Buy</label>
-                <label class="side-sell"><input type="radio" name="side" value="SELL" th:checked="${order?.side == 'SELL'}">Sell</label>
+                <label class="side-buy"><input type="radio" name="side" value="BUY" th:checked="${order.side != 'SELL'}">Buy</label>
+                <label class="side-sell"><input type="radio" name="side" value="SELL" th:checked="${order.side == 'SELL'}">Sell</label>
             </fieldset>
-            <label>Quantity
-                <input type="number" name="qty" th:value="${order?.qty}" min="1" step="1" required autofocus>
-            </label>
-            <label>Price
-                <input type="number" name="price" th:with="step=${@fmt.input(1, decimals)}" th:value="${order?.price}" th:min="${step}" th:step="${step}" required>
-            </label>
+            <div class="pair">
+                <label>Quantity
+                    <input type="number" name="qty" th:value="${order.qty}" min="1" step="1" required autofocus>
+                </label>
+                <label>Price
+                    <input type="number" name="price" th:with="step=${@fmt.input(1, decimals)}" th:value="${order.price}" th:min="${step}" th:step="${step}" th:required="${order.canMake}">
+                </label>
+            </div>
+            <!-- With the hidden inputs Spring tells an unchecked box from a missing one -->
+            <div class="pair">
+                <label class="check"><input type="checkbox" name="canTake" value="true" th:checked="${order.canTake}">Can trade now<input type="hidden" name="_canTake"></label>
+                <label class="check"><input type="checkbox" name="canMake" value="true" th:checked="${order.canMake}">Can stay on the book<input type="hidden" name="_canMake"></label>
+            </div>
+            <div class="pair conditions">
+                <label>Minimum now
+                    <input type="number" name="minFill" th:value="${order.minFill}" min="0" step="1" placeholder="0">
+                </label>
+                <label>Expires
+                    <input type="datetime-local" id="expires">
+                    <input type="hidden" name="expiresAt" th:value="${order.expiresAt}">
+                </label>
+            </div>
             <!-- What the order would do with the book as it is; order.js keeps it up to date -->
             <div id="estimate" aria-live="polite" th:data-url="@{/trading/estimate}"><dl th:replace="~{fragments/estimate :: dl}"></dl></div>
             <p th:if="${orderError}" class="ask" role="alert" th:text="${orderError}">The exchange is not available</p>

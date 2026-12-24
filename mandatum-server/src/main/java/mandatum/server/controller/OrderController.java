@@ -19,10 +19,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import mandatum.Exchange;
 import mandatum.ExchangeHistory;
-import mandatum.Order;
 import mandatum.OrderDetails;
-import mandatum.PriceQty;
-import mandatum.Side;
+import mandatum.RejectReason;
 
 import lombok.RequiredArgsConstructor;
 
@@ -32,9 +30,9 @@ import lombok.RequiredArgsConstructor;
 @RequestMapping("/orders")
 @RequiredArgsConstructor
 public class OrderController {
-    public record SubmitRequest(String symbol, Side side, long price, long qty) {}
+    // filled: how much of it traded already
     // selfTrades: the user's older orders that were canceled because this one would have traded with them
-    public record SubmitResponse(long orderId, List<Long> selfTrades) {}
+    public record SubmitResponse(long orderId, long filled, List<Long> selfTrades) {}
     public record CancelAllResponse(List<Long> orderIds) {}
     public record ReduceRequest(long qty) {}
 
@@ -43,16 +41,23 @@ public class OrderController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public SubmitResponse submit(@RequestBody SubmitRequest request, Principal principal) {
-        var order = new Order(request.side(), new PriceQty(request.price(), request.qty()));
+    public SubmitResponse submit(@RequestBody OrderRequest request, Principal principal) {
         try (var trader = exchange.connectTrader(principal.getName())) {
-            var result = trader.submit(request.symbol(), order);
+            var result = trader.submit(request.symbol(), request.order());
             if (result.rejection() != null) {
-                var reason = result.rejection().name().toLowerCase(Locale.ROOT).replace('_', ' ');
-                throw problem(HttpStatus.UNPROCESSABLE_CONTENT, "Order #" + result.orderId() + " rejected: " + reason);
+                throw problem(HttpStatus.UNPROCESSABLE_CONTENT, "Order #" + result.orderId() + " rejected: " + describe(result.rejection()));
             }
-            return new SubmitResponse(result.orderId(), result.selfTrades());
+            return new SubmitResponse(result.orderId(), result.filled(), result.selfTrades());
         }
+    }
+
+    private static String describe(RejectReason reason) {
+        return switch (reason) {
+            case MIN_FILL -> "less than the minimum can trade now";
+            case WOULD_TAKE -> "it would trade now";
+            case EXPIRED -> "it has already expired";
+            default -> reason.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+        };
     }
 
     // Those in a symbol, or all of them

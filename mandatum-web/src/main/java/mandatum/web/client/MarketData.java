@@ -33,7 +33,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class MarketData {
     public record Level(long price, long qty) {}
-    public record Trade(long id, Instant time, long price, long qty, String aggressorSide) {}
+    public record Trade(long id, Instant time, long price, long qty, String takerSide) {}
     public record Summary(String symbol, boolean paused, Level bestBid, Level bestAsk, Trade lastTrade) {}
 
     private final WebProperties properties;
@@ -92,7 +92,7 @@ public class MarketData {
             switch (type) {
                 case "LevelUpdated" -> book.level(event.get("side").asString(), event.get("price").asLong(), event.get("qty").asLong());
                 case "Trade" -> book.trade(new Trade(event.get("tradeId").asLong(), Instant.parse(event.get("time").asString()), event.get("fill").get("price").asLong(),
-                    event.get("fill").get("qty").asLong(), event.get("aggressorSide").asString()));
+                    event.get("fill").get("qty").asLong(), event.get("takerSide").asString()));
                 default -> {}
             }
             changed(symbol);
@@ -120,7 +120,7 @@ public class MarketData {
             book.candles(range, server.candles(book.symbol(), range, range.from(Instant.now())));
         }
         for (var t : server.trades(book.symbol(), 1)) {
-            book.lastTrade(new Trade(t.tradeId(), t.time(), t.fill().price(), t.fill().qty(), t.aggressorSide()));
+            book.lastTrade(new Trade(t.tradeId(), t.time(), t.fill().price(), t.fill().qty(), t.takerSide()));
         }
     }
 

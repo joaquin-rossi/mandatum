@@ -9,7 +9,7 @@ public sealed interface SymbolEvent {
         String symbol,
         long tradeId,
         PriceQty fill,
-        Side aggressorSide,
+        Side takerSide,
         Instant time
     ) implements SymbolEvent {
     }

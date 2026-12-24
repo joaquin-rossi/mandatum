@@ -32,25 +32,25 @@ sealed interface BookEvent {
         String symbol,
         long tradeId,
         PriceQty fill,
-        Side aggressorSide,
-        MatchedOrder bookOrder,
-        MatchedOrder incomingOrder
+        Side takerSide,
+        MatchedOrder maker,
+        MatchedOrder taker
     ) implements BookEvent {
         MatchedOrder buyer() {
-            return aggressorSide == Side.BUY ? incomingOrder : bookOrder;
+            return takerSide == Side.BUY ? taker : maker;
         }
 
         MatchedOrder seller() {
-            return aggressorSide == Side.BUY ? bookOrder : incomingOrder;
+            return takerSide == Side.BUY ? maker : taker;
         }
 
         // As the participant can see it: only with their own orders
         TradeDetails details(Instant time, String participant) {
-            var own = Stream.of(bookOrder, incomingOrder)
+            var own = Stream.of(maker, taker)
                 .filter(o -> o.participant().equals(participant))
                 .map(MatchedOrder::orderId)
                 .toList();
-            return new TradeDetails(tradeId, symbol, fill, aggressorSide, time, own);
+            return new TradeDetails(tradeId, symbol, fill, takerSide, time, own);
         }
     }
 
@@ -59,7 +59,8 @@ sealed interface BookEvent {
         String participant,
         long orderId,
         Side side,
-        PriceQty order
+        PriceQty order,
+        Instant expiresAt
     ) implements BookEvent {
     }
 

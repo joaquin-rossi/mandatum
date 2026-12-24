@@ -118,6 +118,7 @@ input, select {
     height: 32px; padding: 0 8px;
     border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
 }
+input:disabled { opacity: .5; }
 input:focus, select:focus { outline: 2px solid rgba(31, 95, 191, .25); border-color: var(--accent); }
 button, .button {
     font: inherit; display: inline-flex; align-items: center; height: 32px; padding: 0 12px;
@@ -139,7 +140,7 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 
 .inline-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 0; }
 /* Below its button, at the right: the prices and the book are still in sight */
-.order-dialog { width: 300px; margin: 104px max(20px, calc((100vw - 1100px) / 2 + 20px)) auto auto; padding: 0; color: var(--text);
+.order-dialog { width: 360px; margin: 104px max(20px, calc((100vw - 1100px) / 2 + 20px)) auto auto; padding: 0; color: var(--text);
                 background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }
 .order-dialog::backdrop { background: rgba(31, 35, 40, .12); }
 .order-form { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 16px; }
@@ -147,6 +148,11 @@ input[type="radio"] { position: absolute; opacity: 0; width: 0; height: 0; paddi
 .order-form .primary { justify-content: center; }
 .order-title { display: flex; justify-content: space-between; align-items: baseline; }
 .order-title h2 { margin: 0; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.conditions { grid-template-columns: minmax(0, 1fr) 200px; }
+.pair input { min-width: 0; width: 100%; }
+.pair .check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); }
+.pair .check input { width: auto; height: auto; }
 .side { display: flex; margin: 0; padding: 0; border: 0; }
 .side legend { padding: 0; margin-bottom: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .side label { flex: 1; align-items: center; justify-content: center; min-width: 56px; height: 32px; font-size: 14px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; }
@@ -340,6 +346,7 @@ p.empty { margin: 0; }
     .toasts { left: 12px; right: 12px; bottom: 12px; max-width: none; }
     .wide { display: none; }
 
+    .conditions { grid-template-columns: minmax(0, 1fr); }
     .order-dialog { width: auto; max-width: none; margin: 112px 12px auto; }
 
     /* The cumulative total is already in the chart; without it large quantities fit */

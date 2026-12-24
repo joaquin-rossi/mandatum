@@ -1,16 +1,19 @@
 package mandatum;
 
+import java.time.Instant;
+
 public sealed interface TraderEvent {
     String symbol();
 
     long orderId();
 
-    // An order still on the book, sent as snapshot on subscribe; order.qty() is the remaining qty
+    // An order still on the book, sent as snapshot on subscribe; order.qty() is the remaining qty; expiresAt is null if it never does
     public record Open(
         String symbol,
         long orderId,
         Side side,
-        PriceQty order
+        PriceQty order,
+        Instant expiresAt
     ) implements TraderEvent {
     }
 

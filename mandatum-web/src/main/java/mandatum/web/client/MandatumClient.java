@@ -28,7 +28,7 @@ import lombok.RequiredArgsConstructor;
 public class MandatumClient {
     public record TokenResponse(String token, Instant expiresAt, String name, List<String> roles) {}
 
-    public record SubmitResponse(long orderId, List<Long> selfTrades) {}
+    public record SubmitResponse(long orderId, long filled, List<Long> selfTrades) {}
 
     public record Account(String name, List<String> roles) {}
 
@@ -89,9 +89,8 @@ public class MandatumClient {
         send(json(token, "/admin/users", "POST", body));
     }
 
-    public SubmitResponse submit(String token, String symbol, String side, long price, long qty) {
-        var body = mapper.createObjectNode().put("symbol", symbol).put("side", side).put("price", price).put("qty", qty);
-        return mapper.readValue(send(json(token, "/orders", "POST", body)).body(), SubmitResponse.class);
+    public SubmitResponse submit(String token, NewOrder order) {
+        return mapper.readValue(send(json(token, "/orders", "POST", mapper.valueToTree(order))).body(), SubmitResponse.class);
     }
 
     public void cancel(String token, long orderId) {

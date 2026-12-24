@@ -46,7 +46,7 @@ final class OrderHistory {
     synchronized void add(OrderDetails.Change change) {
         changes.add(change);
         switch (change.event()) {
-            case TraderEvent.Submitted e -> remaining = e.order().limit().qty();
+            case TraderEvent.Submitted e -> remaining = e.order().qty();
             case TraderEvent.Filled e -> {
                 filled += e.fill().qty();
                 remaining = e.remaining();
@@ -62,9 +62,13 @@ final class OrderHistory {
         }
     }
 
+    synchronized boolean isOpen() {
+        return status == Status.OPEN;
+    }
+
     synchronized Optional<TraderEvent.Open> open() {
         if (status != Status.OPEN) return Optional.empty();
-        return Optional.of(new TraderEvent.Open(symbol, orderId, order.side(), new PriceQty(order.limit().price(), remaining)));
+        return Optional.of(new TraderEvent.Open(symbol, orderId, order.side(), new PriceQty(order.price(), remaining), order.expiresAt()));
     }
 
     synchronized OrderDetails details() {
