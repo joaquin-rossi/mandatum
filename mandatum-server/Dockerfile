@@ -1,5 +1,5 @@
 # Built from the root of the project, see docker-compose.yaml
-FROM gradle:9.9.1-jdk21 AS build
+FROM gradle:9.9.4-jdk21 AS build
 WORKDIR /src
 COPY settings.gradle.kts build.gradle.kts gradle.properties ./
 COPY gradle gradle
