@@ -13,12 +13,6 @@ python3 scripts/bots.py       # two bots trading SPY
 gradle :mandatum-engine:test
 ```
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/market-dark.png">
-  <img src="docs/market-light.png" alt="Market">
-</picture>
+![Market](docs/market.png)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/symbol-dark.png">
-  <img src="docs/symbol-light.png" alt="Price chart, order book and depth of SPY">
-</picture>
+![Price chart, order book and depth of SPY](docs/symbol.png)
