@@ -15,6 +15,13 @@ dependencies {
     runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 }
 
+tasks.bootJar {
+    manifest {
+        // SQLite is a native library
+        attributes("Enable-Native-Access" to "ALL-UNNAMED")
+    }
+}
+
 tasks.bootRun {
     // The data folder is in the root
     workingDir = rootDir

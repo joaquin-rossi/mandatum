@@ -74,7 +74,7 @@ class ExchangeImpl implements Exchange {
         dispatcher.addBookListener(traderView);
         dispatcher.addBookListener(symbolView);
         dispatcher.addExchangeListener(exchangeView);
-        var unused = expirer.scheduleWithFixedDelay(this::expire, 0, EXPIRY_CHECK.toMillis(), TimeUnit.MILLISECONDS);
+        var _ = expirer.scheduleWithFixedDelay(this::expire, 0, EXPIRY_CHECK.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     // Also those that expired while the exchange was closed

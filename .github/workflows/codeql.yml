@@ -33,11 +33,11 @@ jobs:
         if: matrix.build-mode == 'manual'
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - uses: gradle/actions/setup-gradle@v6
         if: matrix.build-mode == 'manual'
         with:
-          gradle-version: 9.9.1
+          gradle-version: 9.9.4
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}

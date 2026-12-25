@@ -76,7 +76,7 @@ public class Tokens {
     private void add(Token token) {
         tokens.put(token.id(), token);
         var ttl = Duration.between(Instant.now(), token.expiresAt());
-        var unused = expirer.schedule(() -> revoke(token.id()), ttl.toMillis(), TimeUnit.MILLISECONDS);
+        var _ = expirer.schedule(() -> revoke(token.id()), ttl.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     public Optional<Token> find(String value) {
