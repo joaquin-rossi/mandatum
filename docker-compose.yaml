@@ -15,6 +15,13 @@ services:
       interval: 2s
       retries: 30
 
+  # On Linux, Docker creates the folder as root, and the server does not run as root
+  server-data:
+    image: postgres:19-alpine
+    entrypoint: ["chown", "-R", "1000:1000", "/data"]
+    volumes:
+      - ./data/server:/data
+
   # Only one: the order books are in memory
   server:
     build:
@@ -25,6 +32,9 @@ services:
       - "8080:8080"
     volumes:
       - ./data/server:/app/data/server
+    depends_on:
+      server-data:
+        condition: service_completed_successfully
     develop:
       watch:
         - action: rebuild
@@ -34,7 +44,7 @@ services:
           path: ./mandatum-engine
           ignore: [src/test/]
     healthcheck:
-      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
       interval: 2s
       retries: 30
 
@@ -65,6 +75,6 @@ services:
       server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8081"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/actuator/health"]
       interval: 2s
       retries: 30

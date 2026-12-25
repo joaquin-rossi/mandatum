@@ -12,6 +12,13 @@ spring:
     # Event streams never end by themselves: do not wait long for them when stopping
     timeout-per-shutdown-phase: 2s
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # The metrics are in /actuator/prometheus, for administrators
+        include: health, prometheus
+
 logging:
   # The cause first, and only our own code in the traces. LOGGING_EXCEPTION_CONVERSION_WORD=%wEx shows everything
   exception-conversion-word: "%rEx{full, java.base/, jdk., sun., jakarta., org.springframework, org.apache, org.sqlite, tools.jackson}"

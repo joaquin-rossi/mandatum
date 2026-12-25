@@ -1,11 +1,6 @@
 plugins {
-    java
     alias(libs.plugins.spring.boot)
     alias(libs.plugins.spring.dependency.management)
-}
-
-repositories {
-    mavenCentral()
 }
 
 dependencies {
@@ -15,16 +10,9 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-websocket")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation(libs.springdoc.webmvc.ui)
-
-    compileOnly(libs.lombok)
-    annotationProcessor(libs.lombok)
-}
-
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
-    }
+    runtimeOnly("io.micrometer:micrometer-registry-prometheus")
 }
 
 tasks.bootRun {

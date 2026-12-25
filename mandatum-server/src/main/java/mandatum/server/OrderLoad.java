@@ -5,15 +5,15 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.stereotype.Component;
-
-import lombok.RequiredArgsConstructor;
 
 // How many orders are sent, and how long each one takes until it is recorded: now and in the last hour
 @Component
-@RequiredArgsConstructor
 public class OrderLoad {
     // Half of the orders took at most the median, and 99% of them at most p99. Null if there were none
     public record Interval(Instant start, double ordersPerSecond, Double medianMillis, Double p99Millis) {}
@@ -34,8 +34,14 @@ public class OrderLoad {
     }
 
     private final OrderRate rate;
+    private final Timer timer;
     // Oldest first. The last one is the current one
     private final Deque<Counts> intervals = new ArrayDeque<>();
+
+    OrderLoad(OrderRate rate, MeterRegistry metrics) {
+        this.rate = rate;
+        timer = Timer.builder("mandatum.orders").description("Until they are recorded").publishPercentiles(.5, .99).register(metrics);
+    }
 
     public <T> T measure(Supplier<T> submit) {
         rate.count();
@@ -43,7 +49,9 @@ public class OrderLoad {
         try {
             return submit.get();
         } finally {
-            add((System.nanoTime() - start) / 1000);
+            long nanos = System.nanoTime() - start;
+            timer.record(nanos, TimeUnit.NANOSECONDS);
+            add(nanos / 1000);
         }
     }
 
