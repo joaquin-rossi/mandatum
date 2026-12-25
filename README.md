@@ -16,3 +16,7 @@ gradle :mandatum-engine:test
 ![Market](docs/market.png)
 
 ![Price chart, order book and depth of SPY](docs/symbol.png)
+
+## License
+
+Copyright (C) 2026 Joaquín Rossi. [AGPL-3.0-or-later](LICENSE).
