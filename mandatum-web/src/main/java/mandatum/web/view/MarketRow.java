@@ -16,7 +16,7 @@ public record MarketRow(MarketData.Summary summary, String change, int direction
         if (day.isEmpty()) return new MarketRow(summary, null, 0, null, null, null, null, "");
         long open = day.getFirst().open(), last = day.getLast().close();
         var turnover = PriceChart.turnover(day);
-        return new MarketRow(summary, PriceChart.percent(open, last), Long.signum(last - open), (double) last / open,
+        return new MarketRow(summary, PriceChart.percent(open, last), PriceChart.direction(open, last), (double) last / open,
             day.stream().mapToLong(Candle::qty).sum(), turnover, turnover.movePointLeft(decimals), line(day, ChartRange.DAY.from(now)));
     }
 

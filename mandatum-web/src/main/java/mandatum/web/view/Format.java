@@ -1,6 +1,7 @@
 package mandatum.web.view;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -22,7 +23,8 @@ import lombok.RequiredArgsConstructor;
 public class Format {
     private final MarketData market;
 
-    private static final String BYTES = " kMGTP";
+    private static final String BYTES = " kMGTP", THOUSANDS = " KMBT";
+    private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
 
@@ -82,7 +84,27 @@ public class Format {
 
     public static String money(Unit unit, Number price) {
         if (price == null) return "–";
-        var number = average(price instanceof BigDecimal b ? b : BigDecimal.valueOf(price.longValue()), unit.decimals());
+        return withSign(unit, average(price instanceof BigDecimal b ? b : BigDecimal.valueOf(price.longValue()), unit.decimals()));
+    }
+
+    // $1.13B. For the large amounts, which take any width
+    public String shortMoney(String symbol, BigDecimal amount) {
+        return shortMoney(unit(symbol), amount);
+    }
+
+    public static String shortMoney(Unit unit, BigDecimal amount) {
+        if (amount == null) return "–";
+        var value = amount.movePointLeft(unit.decimals());
+        int power = 0;
+        // As it is rounded, so 999,999 is 1.00M and not 1,000.00K
+        while (value.setScale(2, RoundingMode.HALF_UP).compareTo(THOUSAND) >= 0 && power < THOUSANDS.length() - 1) {
+            value = value.movePointLeft(3);
+            power++;
+        }
+        return power == 0 ? money(unit, amount) : withSign(unit, String.format(Locale.US, "%,.2f%s", value, THOUSANDS.charAt(power)));
+    }
+
+    private static String withSign(Unit unit, String number) {
         // $5, but kr 5
         boolean word = !unit.sign().isEmpty() && Character.isLetter(unit.sign().codePointBefore(unit.sign().length()));
         return unit.sign() + (word ? "\u00a0" : "") + number;

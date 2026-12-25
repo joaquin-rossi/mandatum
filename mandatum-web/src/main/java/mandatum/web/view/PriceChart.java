@@ -66,7 +66,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
         }
         line.append("H").append(range.count());
 
-        return new PriceChart(range, false, (last > open ? "+" : "") + Format.price(last - open, decimals), percent(open, last), Long.signum(last - open),
+        return new PriceChart(range, false, (last > open ? "+" : "") + Format.price(last - open, decimals), percent(open, last), direction(open, last),
             high, low, volume, turnover(candles), line.toString(), line + "V100H" + first + "z",
             asCandles ? candles(points, first, y) : null, volumes.toString(),
             points, y.ticks(last, decimals), times, last, y.top(last), Format.price((long) y.high, decimals).length());
@@ -131,9 +131,17 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
     }
 
     static String percent(long from, long to) {
-        var percent = BigDecimal.valueOf(to).subtract(BigDecimal.valueOf(from)).movePointRight(2)
+        return (direction(from, to) > 0 ? "+" : "") + change(from, to).toPlainString() + "%";
+    }
+
+    // That of the percentage as it is shown: none for 0.00%
+    static int direction(long from, long to) {
+        return change(from, to).signum();
+    }
+
+    private static BigDecimal change(long from, long to) {
+        return BigDecimal.valueOf(to).subtract(BigDecimal.valueOf(from)).movePointRight(2)
             .divide(BigDecimal.valueOf(from), 2, RoundingMode.HALF_UP);
-        return (percent.signum() > 0 ? "+" : "") + percent.toPlainString() + "%";
     }
 
     private static List<TimeTick> times(ChartRange range, Instant from) {

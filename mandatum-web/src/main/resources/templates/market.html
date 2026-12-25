@@ -49,7 +49,7 @@
                 <td class="num change" th:classappend="${r.direction > 0} ? 'bid' : (${r.direction < 0} ? 'ask')" th:text="${r.change} ?: '–'"></td>
                 <td class="wide spark"><svg viewBox="0 0 96 100" preserveAspectRatio="none" aria-hidden="true"><path th:attr="d=${r.line}"/></svg></td>
                 <td class="num wide" th:text="${@fmt.number(r.volume)}" th:title="${@fmt.number(r.volume)}"></td>
-                <td class="num wide turnover" th:with="turnover=${@fmt.money(s.symbol, r.turnover)}" th:text="${turnover}" th:title="${turnover}"></td>
+                <td class="num wide turnover" th:text="${@fmt.shortMoney(s.symbol, r.turnover)}" th:title="${@fmt.money(s.symbol, r.turnover)}"></td>
                 <td class="num wide qty" th:text="${@fmt.number(s.bestBid?.qty)}"></td>
                 <td class="num" data-label="Bid" th:classappend="${s.bestBid} ? 'bid'" th:text="${@fmt.money(s.symbol, s.bestBid?.price)}"></td>
                 <td class="num wide qty" th:text="${@fmt.number(s.bestAsk?.qty)}"></td>

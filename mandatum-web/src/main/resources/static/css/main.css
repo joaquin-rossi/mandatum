@@ -181,7 +181,7 @@ th[aria-sort="descending"] a::after { content: "▼"; }
 .star:hover { background: none; color: var(--text); }
 .star[aria-pressed="true"] { color: var(--series-2); }
 .market th.qty { width: 72px; }
-.market th.turnover { width: 140px; }
+.market th.turnover { width: 120px; }
 @media (max-width: 1000px) { .turnover { display: none; } }
 @media (max-width: 800px) { .market .qty { display: none; } }
 /* The whole row goes to the symbol */

@@ -37,7 +37,7 @@
             <div><dt>High</dt><dd th:text="${@fmt.money(unit, chart.high)}">505</dd></div>
             <div><dt>Low</dt><dd th:text="${@fmt.money(unit, chart.low)}">484</dd></div>
             <div><dt>Volume</dt><dd th:text="${@fmt.number(chart.volume)}">1,000</dd></div>
-            <div><dt>Turnover</dt><dd th:text="${@fmt.money(unit, chart.turnover)}">500,000</dd></div>
+            <div><dt>Turnover</dt><dd th:text="${@fmt.shortMoney(unit, chart.turnover)}" th:title="${@fmt.money(unit, chart.turnover)}">500.00K</dd></div>
         </dl>
         <div class="price-chart" th:style="'--gutter:' + ${chart.gutter}">
             <div th:if="${chart.empty}" class="chart-empty empty" th:text="'No trades in the last ' + ${chart.range.text}">No trades in the last 24 hours</div>
