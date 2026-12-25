@@ -6,13 +6,17 @@ Order matching exchange, used mainly through its API. Not a broker: no balances,
 - `mandatum-server`: REST, SSE and WebSocket API over the engine
 - `mandatum-web`: a client of that API, with Thymeleaf and plain JavaScript
 
+[docs/architecture.md](docs/architecture.md) has how it works and why. Update it when that changes.
+
 ## Commands
 
 Gradle is installed, there is no wrapper.
 
 ```
-gradle build
+gradle build                   # also fails on Error Prone warnings and on the format
+gradle spotlessApply           # fixes the format
 gradle :mandatum-engine:test --tests '*BookTest*'
+gradle :mandatum-engine:jmh    # benchmarks, some minutes
 docker compose up --watch      # API on :8080, web on :8081, data in ./data
 ```
 
