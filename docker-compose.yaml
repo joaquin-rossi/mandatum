@@ -13,7 +13,10 @@ services:
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "mandatum"]
       interval: 2s
-      retries: 30
+      timeout: 5s
+      # Those of the start do not count
+      start_period: 60s
+      retries: 3
 
   # On Linux, Docker creates the folder as root, and the server does not run as root
   server-data:
@@ -44,9 +47,11 @@ services:
           path: ./mandatum-engine
           ignore: [src/test/]
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080; printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q 200"]
       interval: 2s
-      retries: 30
+      timeout: 5s
+      start_period: 60s
+      retries: 3
 
   web:
     build:
@@ -75,6 +80,8 @@ services:
       server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/actuator/health"]
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081; printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3; head -1 <&3 | grep -q 200"]
       interval: 2s
-      retries: 30
+      timeout: 5s
+      start_period: 60s
+      retries: 3

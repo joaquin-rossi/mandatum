@@ -3,7 +3,7 @@
 [![CI](https://github.com/joaquin-rossi/mandatum/actions/workflows/ci.yml/badge.svg)](https://github.com/joaquin-rossi/mandatum/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/joaquin-rossi/mandatum/actions/workflows/codeql.yml/badge.svg)](https://github.com/joaquin-rossi/mandatum/actions/workflows/codeql.yml)
 
-Order matching exchange. Java 21, Gradle, Spring Boot.
+Order matching exchange. Java 25, Gradle, Spring Boot.
 
 - `mandatum-engine`: price-time priority order books, persisted in SQLite
 - `mandatum-server`: REST, SSE and WebSocket API
@@ -20,7 +20,7 @@ gradle spotlessApply          # fix the format
 gradle :mandatum-engine:jmh   # benchmarks
 ```
 
-Docker is enough to run it. To build it: Gradle 9.9, which downloads Java 21 if it is missing. The bots need Python 3.
+Docker is enough to run it. To build it: Gradle 9.9, which downloads Java 25 if it is missing. The bots need Python 3.
 
 ![Market](docs/market.png)
 

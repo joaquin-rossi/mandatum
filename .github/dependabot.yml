@@ -21,6 +21,10 @@ updates:
     groups:
       docker:
         update-types: [minor, patch]
+    # Java goes up everywhere at once: here, in the build and in the workflows
+    ignore:
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker-compose
     directory: /
     schedule:
