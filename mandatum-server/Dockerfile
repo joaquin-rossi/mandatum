@@ -9,7 +9,7 @@ COPY mandatum-engine mandatum-engine
 COPY mandatum-server mandatum-server
 RUN --mount=type=cache,target=/home/gradle/.gradle,sharing=locked gradle --no-daemon :mandatum-server:bootJar
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /src/mandatum-server/build/libs/mandatum-server.jar ./
 RUN mkdir -p data/server && chown 1000:1000 data/server
