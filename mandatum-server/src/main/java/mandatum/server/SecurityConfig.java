@@ -1,7 +1,6 @@
 package mandatum.server;
 
 import jakarta.servlet.DispatcherType;
-
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -28,7 +27,8 @@ public class SecurityConfig {
                 // Market data is public
                 .requestMatchers(HttpMethod.GET, "/exchange/events", "/symbols/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                .requestMatchers("/admin/**").hasRole("ADMIN")
+                .requestMatchers("/actuator/health").permitAll()
+                .requestMatchers("/admin/**", "/actuator/**").hasRole("ADMIN")
                 .requestMatchers("/trader", "/trader/**").hasRole("TRADER")
                 .requestMatchers(HttpMethod.GET).authenticated()
                 .requestMatchers("/orders/**").hasRole("TRADER")
