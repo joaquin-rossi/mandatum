@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Component;
-
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -109,7 +108,7 @@ public class MandatumClient {
 
     public void createSymbol(String token, String symbol, int decimals, String currency, String sign) {
         send(HttpRequest.newBuilder(properties.resolve("/admin/symbols/" + symbol + "?decimals=" + decimals
-                + "&currency=" + encode(currency) + "&sign=" + encode(sign)))
+            + "&currency=" + encode(currency) + "&sign=" + encode(sign)))
             .header("Authorization", bearer(token))
             .POST(HttpRequest.BodyPublishers.noBody()));
     }

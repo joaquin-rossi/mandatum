@@ -1,11 +1,10 @@
 package mandatum.server.controller;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
-import jakarta.servlet.http.HttpServletResponse;
 
 import mandatum.HistoryGoneException;
 import mandatum.SymbolExistsException;

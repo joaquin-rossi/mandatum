@@ -23,17 +23,17 @@ import java.util.function.Supplier;
 
 import mandatum.CancelReason;
 import mandatum.Currency;
-import mandatum.ExchangeAdmin;
+import mandatum.EventSubscription;
 import mandatum.Exchange;
+import mandatum.ExchangeAdmin;
 import mandatum.ExchangeEvent;
 import mandatum.ExchangeHistory;
 import mandatum.Order;
-import mandatum.TraderConnection;
 import mandatum.RejectReason;
-import mandatum.EventSubscription;
 import mandatum.SubmitResult;
 import mandatum.SymbolEvent;
 import mandatum.SymbolExistsException;
+import mandatum.TraderConnection;
 import mandatum.UnknownSymbolException;
 
 class ExchangeImpl implements Exchange {
@@ -74,7 +74,7 @@ class ExchangeImpl implements Exchange {
         dispatcher.addBookListener(traderView);
         dispatcher.addBookListener(symbolView);
         dispatcher.addExchangeListener(exchangeView);
-        expirer.scheduleWithFixedDelay(this::expire, 0, EXPIRY_CHECK.toMillis(), TimeUnit.MILLISECONDS);
+        var unused = expirer.scheduleWithFixedDelay(this::expire, 0, EXPIRY_CHECK.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     // Also those that expired while the exchange was closed
@@ -129,6 +129,11 @@ class ExchangeImpl implements Exchange {
     }
 
     @Override
+    public void check() {
+        journal.check();
+    }
+
+    @Override
     public ExchangeAdmin admin() {
         return admin;
     }
@@ -177,23 +182,20 @@ class ExchangeImpl implements Exchange {
         if (decimals < 0 || decimals > MAX_DECIMALS) throw new IllegalArgumentException("The decimals must be from 0 to " + MAX_DECIMALS);
     }
 
-    synchronized
-    private CompletableFuture<Void> changeDecimals(String symbol, int decimals) {
+    private synchronized CompletableFuture<Void> changeDecimals(String symbol, int decimals) {
         getBook(symbol);
         this.decimals.put(symbol, decimals);
         return publish(new ExchangeUpdate.DecimalsChanged(symbol, decimals));
     }
 
-    synchronized
-    private CompletableFuture<Void> changeCurrency(String symbol, Currency currency) {
+    private synchronized CompletableFuture<Void> changeCurrency(String symbol, Currency currency) {
         getBook(symbol);
         currencies.put(symbol, currency);
         return publish(new ExchangeUpdate.CurrencyChanged(symbol, currency));
     }
 
     // Holding the book's lock too, so its operations are recorded and notified on the right side of the change
-    synchronized
-    private CompletableFuture<Void> changePaused(String symbol, boolean paused) {
+    private synchronized CompletableFuture<Void> changePaused(String symbol, boolean paused) {
         var book = getBook(symbol);
         synchronized (book) {
             book.setPaused(paused);
@@ -202,16 +204,14 @@ class ExchangeImpl implements Exchange {
     }
 
     // The same, with every book
-    synchronized
-    private CompletableFuture<Void> changePaused(boolean paused) {
+    private synchronized CompletableFuture<Void> changePaused(boolean paused) {
         return holding(symbols.values().iterator(), () -> {
             this.paused = paused;
             return publish(new ExchangeUpdate.ExchangeStatus(paused, announcement));
         });
     }
 
-    synchronized
-    private CompletableFuture<Void> changeAnnouncement(String announcement) {
+    private synchronized CompletableFuture<Void> changeAnnouncement(String announcement) {
         this.announcement = announcement;
         return publish(new ExchangeUpdate.ExchangeStatus(paused, announcement));
     }
@@ -227,8 +227,7 @@ class ExchangeImpl implements Exchange {
         return journal.append(new Journal.Entry(now(), update, List.of()), seq -> dispatcher.publish(update));
     }
 
-    synchronized
-    private CompletableFuture<Void> addSymbol(String symbol, int decimals, Currency currency) {
+    private synchronized CompletableFuture<Void> addSymbol(String symbol, int decimals, Currency currency) {
         if (symbols.containsKey(symbol)) {
             throw new SymbolExistsException(symbol);
         }
@@ -238,14 +237,12 @@ class ExchangeImpl implements Exchange {
     }
 
     @Override
-    synchronized
-    public List<String> symbols() {
+    public synchronized List<String> symbols() {
         return List.copyOf(symbols.keySet());
     }
 
     @Override
-    synchronized
-    public TraderConnection connectTrader(String participant) {
+    public synchronized TraderConnection connectTrader(String participant) {
         Objects.requireNonNull(participant, "participant");
         var connection = new TraderConnectionImpl(this, participant);
         traderView.add(connection);
@@ -253,8 +250,7 @@ class ExchangeImpl implements Exchange {
         return connection;
     }
 
-    synchronized
-    void disconnectTrader(TraderConnectionImpl connection) {
+    synchronized void disconnectTrader(TraderConnectionImpl connection) {
         traderView.remove(connection);
         dispatcher.publish(new ExchangeUpdate.Disconnected(connection.getParticipant()));
     }
@@ -366,13 +362,11 @@ class ExchangeImpl implements Exchange {
         return result.ok();
     }
 
-    synchronized
-    List<Book> books() {
+    synchronized List<Book> books() {
         return List.copyOf(symbols.values());
     }
 
-    synchronized
-    private Book findBook(String symbol) {
+    private synchronized Book findBook(String symbol) {
         return symbols.get(symbol);
     }
 

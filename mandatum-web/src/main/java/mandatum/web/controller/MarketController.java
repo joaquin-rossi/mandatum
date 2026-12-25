@@ -81,7 +81,7 @@ public class MarketController {
 
     @GetMapping("/market/{symbol}")
     String symbol(@AuthenticationPrincipal WebUser user, @PathVariable String symbol, @RequestParam(defaultValue = "0") long group,
-                  @RequestParam(defaultValue = "") String range, @RequestParam(defaultValue = "") String chart, Model model, RedirectAttributes redirect) {
+        @RequestParam(defaultValue = "") String range, @RequestParam(defaultValue = "") String chart, Model model, RedirectAttributes redirect) {
         var book = market.book(symbol);
         if (book.isEmpty()) {
             redirect.addFlashAttribute("error", "Unknown symbol: " + symbol);

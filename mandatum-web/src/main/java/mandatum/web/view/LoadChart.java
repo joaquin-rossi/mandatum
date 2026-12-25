@@ -80,7 +80,7 @@ public record LoadChart(boolean empty, int width, List<Line> lines, List<Tick> t
     private static List<TimeTick> times(Instant from) {
         var ticks = new ArrayList<TimeTick>();
         long every = TICK.toSeconds();
-        for (long t = Math.ceilDiv(from.getEpochSecond(), every) * every; ; t += every) {
+        for (long t = Math.ceilDiv(from.getEpochSecond(), every) * every;; t += every) {
             double left = (t - from.getEpochSecond()) * 100.0 / INTERVAL.multipliedBy(COUNT).toSeconds();
             // Those at the ends would be cut
             if (left > 96) return ticks;

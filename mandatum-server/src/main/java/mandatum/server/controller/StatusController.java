@@ -11,12 +11,11 @@ import java.util.List;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
-
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import mandatum.server.Connections;
 import mandatum.server.MandatumProperties;
@@ -30,15 +29,12 @@ import lombok.RequiredArgsConstructor;
 public class StatusController {
     public record Day(LocalDate day, long bytes) {}
     public record Status(
-        @Schema(description = "In the last 10 seconds")
-        double ordersPerSecond,
+        @Schema(description = "In the last 10 seconds") double ordersPerSecond,
         int streams,
         int webSockets,
-        @Schema(description = "Of the current state, which is apart from the history")
-        long stateBytes,
+        @Schema(description = "Of the current state, which is apart from the history") long stateBytes,
         long freeBytes,
-        @Schema(description = "The history, newest first")
-        List<Day> days
+        @Schema(description = "The history, newest first") List<Day> days
     ) {}
 
     private final MandatumProperties properties;

@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.core.Authentication;
@@ -11,9 +13,6 @@ import org.springframework.security.web.authentication.logout.LogoutHandler;
 import org.springframework.security.web.savedrequest.RequestCache;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
-
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 
 import mandatum.web.client.MandatumClient;
 import mandatum.web.client.TraderEvents;
@@ -36,7 +35,7 @@ public class WebSessions implements HandlerInterceptor, LogoutHandler {
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws IOException {
         if (request.getUserPrincipal() instanceof Authentication auth
-                && auth.getPrincipal() instanceof WebUser user && (user.isExpired() || rejected.contains(user.getToken()))) {
+            && auth.getPrincipal() instanceof WebUser user && (user.isExpired() || rejected.contains(user.getToken()))) {
             end(request, user);
             requestCache.saveRequest(request, response);
             response.sendRedirect(request.getContextPath() + "/login?expired");

@@ -6,6 +6,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,14 +24,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Content;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.tags.Tag;
-
-import jakarta.servlet.http.HttpServletResponse;
 
 import mandatum.Currency;
 import mandatum.ExchangeAdmin;
@@ -89,7 +87,7 @@ public class AdminController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Create a symbol", description = "currency and sign are what its prices are in, e.g. EUR and €. Both or none, which means USD and $")
     public void createSymbol(@PathVariable String symbol, @RequestParam(defaultValue = "0") int decimals,
-                             @RequestParam(required = false) String currency, @RequestParam(required = false) String sign, Principal principal) {
+        @RequestParam(required = false) String currency, @RequestParam(required = false) String sign, Principal principal) {
         var in = currency == null && sign == null ? Currency.USD : new Currency(currency, sign);
         admin.createSymbol(symbol, decimals, in);
         actions.add(principal.getName(), Type.SYMBOL_CREATED, symbol, describe(decimals) + ", " + describe(in));

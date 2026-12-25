@@ -3,9 +3,9 @@ package mandatum.server;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import mandatum.Exchange;
 import mandatum.ExchangeAdmin;
 import mandatum.ExchangeHistory;
-import mandatum.Exchange;
 
 import lombok.extern.slf4j.Slf4j;
 

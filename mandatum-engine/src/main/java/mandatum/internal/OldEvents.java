@@ -26,7 +26,7 @@ final class OldEvents {
     static List<String> symbols(Connection connection) throws SQLException {
         var symbols = new ArrayList<String>();
         try (var statement = connection.createStatement();
-             var row = statement.executeQuery("SELECT symbol FROM event WHERE type = '" + SYMBOL_CREATED + "' ORDER BY id")) {
+            var row = statement.executeQuery("SELECT symbol FROM event WHERE type = '" + SYMBOL_CREATED + "' ORDER BY id")) {
             while (row.next()) symbols.add(row.getString("symbol"));
         }
         return symbols;
@@ -34,7 +34,7 @@ final class OldEvents {
 
     static void read(Connection connection, Consumer consumer) throws SQLException {
         try (var statement = connection.createStatement();
-             var row = statement.executeQuery("SELECT * FROM event WHERE type <> '" + SYMBOL_CREATED + "' ORDER BY id")) {
+            var row = statement.executeQuery("SELECT * FROM event WHERE type <> '" + SYMBOL_CREATED + "' ORDER BY id")) {
             while (row.next()) consumer.accept(row.getLong("id"), Instant.parse(row.getString("time")), event(row));
         }
     }

@@ -18,7 +18,8 @@ class Listener<E> implements EventSubscription {
         if (!active) return;
         try {
             consumer.accept(event);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            // The others have to get it too
         }
     }
 

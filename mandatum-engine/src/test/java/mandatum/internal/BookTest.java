@@ -1,12 +1,5 @@
 package mandatum.internal;
 
-import static mandatum.Side.BUY;
-import static mandatum.Side.SELL;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +16,13 @@ import mandatum.PriceQty;
 import mandatum.RejectReason;
 import mandatum.Side;
 import mandatum.Trigger;
+
+import static mandatum.Side.BUY;
+import static mandatum.Side.SELL;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BookTest {
     private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");

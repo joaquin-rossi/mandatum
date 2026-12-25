@@ -41,6 +41,9 @@ public interface Exchange extends AutoCloseable {
         return subscribeSymbol(symbol, Set.<Class<? extends SymbolEvent>>of(type), event -> listener.accept(type.cast(event)));
     }
 
+    // Fails if it takes no more operations: it is closed, or something could not be recorded
+    void check();
+
     // Waits until everything is recorded
     @Override
     void close();

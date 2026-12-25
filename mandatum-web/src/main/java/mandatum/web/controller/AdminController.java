@@ -5,9 +5,9 @@ import java.io.InputStream;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 
 import jakarta.servlet.http.HttpServletResponse;
-
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -132,14 +132,14 @@ public class AdminController {
 
     @PostMapping("/symbols")
     String createSymbol(@AuthenticationPrincipal WebUser user, @RequestParam String symbol,
-                        @RequestParam(defaultValue = "0") int decimals, @RequestParam String currency, @RequestParam String sign,
-                        RedirectAttributes redirect) {
-        var name = symbol.strip().toUpperCase();
+        @RequestParam(defaultValue = "0") int decimals, @RequestParam String currency, @RequestParam String sign,
+        RedirectAttributes redirect) {
+        var name = symbol.strip().toUpperCase(Locale.ROOT);
         try {
             if (!name.matches("[A-Z0-9._-]{1,16}")) {
                 throw new MandatumClient.RequestFailedException("Invalid symbol: use 1 to 16 letters, digits, '.', '_' or '-'");
             }
-            server.createSymbol(user.getToken(), name, decimals, currency.strip().toUpperCase(), sign.strip());
+            server.createSymbol(user.getToken(), name, decimals, currency.strip().toUpperCase(Locale.ROOT), sign.strip());
             redirect.addFlashAttribute("message", "Symbol " + name + " created");
         } catch (MandatumClient.RequestFailedException e) {
             redirect.addFlashAttribute("symbolError", e.getMessage());
@@ -153,7 +153,7 @@ public class AdminController {
 
     @PostMapping("/symbols/{symbol}/paused")
     String setPaused(@AuthenticationPrincipal WebUser user, @PathVariable String symbol, @RequestParam boolean paused,
-                     @RequestParam(defaultValue = "/admin") String back, RedirectAttributes redirect) {
+        @RequestParam(defaultValue = "/admin") String back, RedirectAttributes redirect) {
         try {
             server.setPaused(user.getToken(), symbol, paused);
             redirect.addFlashAttribute("message", symbol + (paused ? " paused" : " resumed"));
@@ -165,7 +165,7 @@ public class AdminController {
 
     @PostMapping("/users")
     String createUser(@AuthenticationPrincipal WebUser user, @RequestParam String name, @RequestParam String password,
-                      @RequestParam String role, RedirectAttributes redirect) {
+        @RequestParam String role, RedirectAttributes redirect) {
         try {
             server.createAccount(user.getToken(), name.strip(), password, role);
             redirect.addFlashAttribute("message", "User " + name.strip() + " created");

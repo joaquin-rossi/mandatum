@@ -62,9 +62,8 @@ public class UserController {
     // symbol: only the orders in it
     @PostMapping("/orders/cancel")
     String cancelAll(@AuthenticationPrincipal WebUser user, @PathVariable String name, @RequestParam(required = false) String symbol, @RequestParam String back,
-                     RedirectAttributes redirect) {
-        return done(back, redirect, () ->
-            TradingController.canceled(client.cancelAll(MandatumClient.Trader.of(user.getToken(), name), symbol == null || symbol.isEmpty() ? null : symbol)));
+        RedirectAttributes redirect) {
+        return done(back, redirect, () -> TradingController.canceled(client.cancelAll(MandatumClient.Trader.of(user.getToken(), name), symbol == null || symbol.isEmpty() ? null : symbol)));
     }
 
     // action: returns what to say

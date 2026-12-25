@@ -15,7 +15,7 @@ final class Rounding {
     }
 
     private static double first(double atLeast, double... factors) {
-        for (double power = 1; ; power *= 10) {
+        for (double power = 1;; power *= 10) {
             for (double factor : factors) {
                 double value = factor * power;
                 if (value >= atLeast && value == Math.rint(value)) return value;

@@ -17,7 +17,7 @@ interface Journal extends AutoCloseable {
     // What the exchange needs to go on: its status, the symbols and open orders, each in their original order, the prices of the last
     // trades, and the next ids
     record State(ExchangeUpdate.ExchangeStatus exchange, List<ExchangeUpdate.SymbolCreated> symbols, Map<String, Long> lastPrices, List<BookEvent.Opened> openOrders,
-                 long nextOrderId, long nextTradeId) {
+        long nextOrderId, long nextTradeId) {
         static final State EMPTY = new State(new ExchangeUpdate.ExchangeStatus(false, null), List.of(), Map.of(), List.of(), 0, 0);
     }
 

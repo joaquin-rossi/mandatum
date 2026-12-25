@@ -8,7 +8,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
-
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -73,10 +72,10 @@ public class TraderEvents {
         var f = new Followed();
         // The Open events are the snapshot sent on connect, already covered by the connect itself
         f.stream = SseStream.follow(client, properties.resolve("/trader/events"), token, () -> events.publishEvent(new TokenRejected(token)), f::changed, f::changed, (type, data) -> {
-                if (type.equals("Open")) return;
-                f.event(mapper.readTree(data));
-                if (!type.equals("Live")) f.changed();
-            });
+            if (type.equals("Open")) return;
+            f.event(mapper.readTree(data));
+            if (!type.equals("Live")) f.changed();
+        });
         return f;
     }
 }

@@ -1,9 +1,7 @@
 plugins {
     `java-library`
-}
-
-repositories {
-    mavenCentral()
+    jacoco
+    alias(libs.plugins.jmh)
 }
 
 dependencies {
@@ -12,17 +10,28 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 
     runtimeOnly(libs.sqlite.jdbc)
-
-    compileOnly(libs.lombok)
-    annotationProcessor(libs.lombok)
 }
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+jacoco {
+    toolVersion = libs.versions.jacoco.get()
+}
+
+tasks.test {
+    useJUnitPlatform()
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+tasks.jacocoTestReport {
+    reports {
+        csv.required = true
     }
 }
 
-tasks.named<Test>("test") {
-    useJUnitPlatform()
+tasks.check {
+    dependsOn(tasks.compileJmhJava)
+}
+
+jmh {
+    jmhVersion = libs.versions.jmh
+    resultFormat = "JSON"
 }

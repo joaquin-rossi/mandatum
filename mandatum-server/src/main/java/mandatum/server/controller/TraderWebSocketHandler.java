@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -11,10 +13,6 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
-
-import com.fasterxml.jackson.annotation.JsonSubTypes;
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
-
 import tools.jackson.databind.json.JsonMapper;
 
 import mandatum.Exchange;
@@ -46,7 +44,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
     }
 
     record Submit(String requestId, String symbol, Side side, Long qty, Long price, Boolean canTake, Boolean canMake, Long minFill, Instant expiresAt,
-                  OrderRequest.TriggerRequest trigger) implements Command {}
+        OrderRequest.TriggerRequest trigger) implements Command {}
     record Cancel(String requestId, String symbol, long orderId) implements Command {}
     // symbol: null for all of them
     record CancelAll(String requestId, String symbol) implements Command {}
@@ -148,6 +146,7 @@ public class TraderWebSocketHandler extends TextWebSocketHandler {
         try {
             session.close(CloseStatus.POLICY_VIOLATION.withReason(reason));
         } catch (IOException e) {
+            // Then it is already closed
         }
     }
 
