@@ -11,21 +11,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-
-import tools.jackson.databind.JsonNode;
-
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
-
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 import mandatum.Candle;
 import mandatum.EventFilter;
@@ -48,7 +45,7 @@ import lombok.RequiredArgsConstructor;
 public class HistoryController {
     // order: as it was sent
     public record OrderResponse(long orderId, String symbol, Order order, OrderDetails.Status status,
-                                long filled, long remaining, @Schema(description = "The current one, null for any") Long price, List<ChangeResponse> changes) {}
+        long filled, long remaining, @Schema(description = "The current one, null for any") Long price, List<ChangeResponse> changes) {}
     public record ChangeResponse(long id, Instant time, JsonNode event) {}
 
     private static final int MAX_LIMIT = 500, MAX_OWN_TRADES = 1000;
@@ -125,8 +122,8 @@ public class HistoryController {
         Rejected, CancelRejected, ReduceRejected, ReplaceRejected; all when missing. With after, oldest first and those after it: 400 if there
         is no such event, 410 if its day was deleted.""")
     public List<ChangeResponse> activity(@RequestParam(defaultValue = "50") int limit, @RequestParam(required = false) Long before,
-                                         @RequestParam(required = false) Long after, @RequestParam(required = false) String symbol,
-                                         @RequestParam(required = false) List<String> types, Principal principal) {
+        @RequestParam(required = false) Long after, @RequestParam(required = false) String symbol,
+        @RequestParam(required = false) List<String> types, Principal principal) {
         if (after != null && (before != null || symbol != null || types != null)) throw new IllegalArgumentException("after goes alone");
         int max = Math.clamp(limit, 1, MAX_LIMIT);
         if (after != null) return responses(history.eventsAfter(principal.getName(), after, max));

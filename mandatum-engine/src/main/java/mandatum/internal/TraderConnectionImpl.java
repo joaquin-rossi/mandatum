@@ -8,12 +8,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import mandatum.CancelReason;
+import mandatum.EventSubscription;
 import mandatum.Order;
 import mandatum.SubmitResult;
 import mandatum.TraderConnection;
 import mandatum.TraderEvent;
 import mandatum.TraderUpdate;
-import mandatum.EventSubscription;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;

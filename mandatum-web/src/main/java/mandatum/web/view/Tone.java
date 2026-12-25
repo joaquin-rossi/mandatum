@@ -1,5 +1,7 @@
 package mandatum.web.view;
 
+import java.util.Locale;
+
 // The color of a message
 public enum Tone {
     // What was asked is done
@@ -12,6 +14,6 @@ public enum Tone {
     ERROR;
 
     public String css() {
-        return "toast-" + name().toLowerCase();
+        return "toast-" + name().toLowerCase(Locale.ROOT);
     }
 }

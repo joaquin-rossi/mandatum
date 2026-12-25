@@ -37,7 +37,7 @@ public class Format {
 
     // Today's without the date
     public static String when(Instant time) {
-        return LocalDate.ofInstant(time, ZoneId.systemDefault()).equals(LocalDate.now()) ? TIME.format(time) : DATE_TIME.format(time);
+        return LocalDate.ofInstant(time, ZoneId.systemDefault()).equals(LocalDate.now(ZoneId.systemDefault())) ? TIME.format(time) : DATE_TIME.format(time);
     }
 
     // Shorter ones, for the charts; live.js writes them the same way

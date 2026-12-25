@@ -1,13 +1,5 @@
 package mandatum.internal;
 
-import static mandatum.Side.BUY;
-import static mandatum.Side.SELL;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,8 +26,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import mandatum.CancelReason;
-import mandatum.Currency;
 import mandatum.Candle;
+import mandatum.Currency;
 import mandatum.EventFilter;
 import mandatum.Exchange;
 import mandatum.ExchangeEvent;
@@ -51,6 +43,14 @@ import mandatum.TraderConnection;
 import mandatum.TraderEvent;
 import mandatum.TraderUpdate;
 import mandatum.Trigger;
+
+import static mandatum.Side.BUY;
+import static mandatum.Side.SELL;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SqliteJournalTest {
     private static final List<String> SYMBOLS = List.of("SPY", "QQQ", "IWM");
@@ -72,8 +72,8 @@ class SqliteJournalTest {
 
     private static long query(Path file, String sql) throws SQLException {
         try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file);
-             var statement = connection.createStatement();
-             var row = statement.executeQuery(sql)) {
+            var statement = connection.createStatement();
+            var row = statement.executeQuery(sql)) {
             return row.next() ? row.getLong(1) : -1;
         }
     }
@@ -131,7 +131,7 @@ class SqliteJournalTest {
             var trader = connections.get(random.nextInt(connections.size()));
             var symbol = SYMBOLS.get(random.nextInt(SYMBOLS.size()));
             long id = Math.max(0, lastId - random.nextInt(20));
-            long price = 95 + random.nextInt(10);
+            long price = 95L + random.nextInt(10);
             switch (random.nextInt(14)) {
                 case 0, 1 -> trader.cancel(symbol, id);
                 case 2, 3 -> trader.reduce(symbol, id, random.nextInt(10));
@@ -327,7 +327,7 @@ class SqliteJournalTest {
             operations.get();
 
             var all = new ArrayList<Long>();
-            for (long last = -1; all.isEmpty() || all.getLast() != last; ) {
+            for (long last = -1; all.isEmpty() || all.getLast() != last;) {
                 if (!all.isEmpty()) last = all.getLast();
                 exchange.history().eventsAfter("alice", last, 500).forEach(c -> all.add(c.id()));
             }
@@ -356,6 +356,7 @@ class SqliteJournalTest {
         exchange.close();
 
         assertThrows(IllegalStateException.class, () -> alice.submit("SPY", order(SELL, 100, 1)));
+        assertThrows(IllegalStateException.class, exchange::check);
     }
 
     @Test
@@ -369,8 +370,10 @@ class SqliteJournalTest {
             execute(historyOf("2026-03-01"), "DROP TABLE trade");
 
             try (var bob = exchange.connectTrader("bob")) {
+                exchange.check();
                 assertThrows(IllegalStateException.class, () -> bob.submit("SPY", order(BUY, 100, 1)));
                 assertThrows(IllegalStateException.class, () -> bob.submit("SPY", order(BUY, 100, 1)));
+                assertThrows(IllegalStateException.class, exchange::check);
             }
             assertEquals(List.of(), events);
         }

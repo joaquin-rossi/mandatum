@@ -3,10 +3,9 @@ package mandatum.server.token;
 import java.time.Instant;
 import java.util.List;
 
+import jakarta.annotation.PostConstruct;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
-
-import jakarta.annotation.PostConstruct;
 
 import lombok.RequiredArgsConstructor;
 

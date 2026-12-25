@@ -59,11 +59,11 @@ class Book {
     private final TreeMap<Long, BookLevel> asks = new TreeMap<>();
     // Also those that wait
     private final Map<Long, BookOrder> orders = new HashMap<>();
-    private final TreeSet<BookOrder> expiring = new TreeSet<>(Comparator.comparing(BookOrder::getExpiresAt).thenComparing(BookOrder::getOrderId));
+    private final TreeSet<BookOrder> expiring = new TreeSet<>(Comparator.comparing(BookOrder::getExpiresAt).thenComparingLong(BookOrder::getOrderId));
     // The first one is the next to fire when the price goes up, and when it goes down
-    private final TreeSet<BookOrder> waitingAbove = new TreeSet<>(Comparator.<BookOrder, Long>comparing(o -> o.getOrder().trigger().above()).thenComparing(BookOrder::getOrderId));
+    private final TreeSet<BookOrder> waitingAbove = new TreeSet<>(Comparator.<BookOrder, Long>comparing(o -> o.getOrder().trigger().above()).thenComparingLong(BookOrder::getOrderId));
     private final TreeSet<BookOrder> waitingBelow = new TreeSet<>(Comparator.<BookOrder, Long>comparing(o -> o.getOrder().trigger().below(), Comparator.reverseOrder())
-        .thenComparing(BookOrder::getOrderId));
+        .thenComparingLong(BookOrder::getOrderId));
     // Null until it trades
     private Long lastPrice;
     private boolean paused;

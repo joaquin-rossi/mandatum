@@ -1,7 +1,5 @@
 package mandatum.internal;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -10,6 +8,8 @@ import org.junit.jupiter.api.Test;
 
 import mandatum.Candle;
 import mandatum.PriceQty;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CandlesTest {
     private static final Duration FIVE_MINUTES = Duration.ofMinutes(5);

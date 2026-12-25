@@ -8,7 +8,6 @@ import java.util.Objects;
 import java.util.Optional;
 
 import jakarta.annotation.PostConstruct;
-
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;

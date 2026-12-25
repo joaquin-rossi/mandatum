@@ -171,6 +171,7 @@ class SqliteJournal implements Journal {
         try {
             if (lock != null) lock.truncate(0);
         } catch (IOException e) {
+            // It only leaves who had it
         }
         closeQuietly(lock);
     }
@@ -451,6 +452,7 @@ class SqliteJournal implements Journal {
         for (var item = queue.poll(); item != null; item = queue.poll()) fail(item);
     }
 
+    @SuppressWarnings("ReferenceEquality")
     private void fail(Item item) {
         if (item == STOP) return;
         item.done().completeExceptionally(failure != null ? failure : new IllegalStateException("Exchange closed"));
@@ -460,6 +462,7 @@ class SqliteJournal implements Journal {
         try {
             if (resource != null) resource.close();
         } catch (Exception e) {
+            // There is nothing else to do with it
         }
     }
 }

@@ -25,7 +25,7 @@ final class SseStream implements AutoCloseable {
 
     // token: null for what is public. onRejected: the token is not valid any more, and the stream ends. onConnect runs each time the stream (re)connects, before its first event; onDisconnect each time it drops or cannot connect
     private SseStream(HttpClient client, URI uri, String token, Runnable onRejected, Runnable onConnect, Runnable onDisconnect,
-                      BiConsumer<String, String> onEvent) {
+        BiConsumer<String, String> onEvent) {
         thread = Thread.ofVirtual().name("sse " + uri.getPath()).unstarted(() -> {
             while (!closed) {
                 try {
@@ -72,7 +72,7 @@ final class SseStream implements AutoCloseable {
     }
 
     static SseStream follow(HttpClient client, URI uri, String token, Runnable onRejected, Runnable onConnect, Runnable onDisconnect,
-                            BiConsumer<String, String> onEvent) {
+        BiConsumer<String, String> onEvent) {
         var stream = new SseStream(client, uri, token, onRejected, onConnect, onDisconnect, onEvent);
         stream.thread.start();
         return stream;

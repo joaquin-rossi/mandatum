@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import jakarta.annotation.PostConstruct;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.MediaType;
@@ -18,10 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-
 import tools.jackson.databind.JsonNode;
-
-import jakarta.annotation.PostConstruct;
 
 import mandatum.web.WebSessions;
 import mandatum.web.WebUser;
@@ -86,7 +84,7 @@ public class LiveController {
     // after, or the header when the browser connects again: the last event of the trader that the page knows about
     @GetMapping(path = "/live", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter live(@RequestParam(defaultValue = "") Set<String> topics, @RequestParam(required = false) Long after,
-                           @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId, @AuthenticationPrincipal WebUser user) throws IOException {
+        @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId, @AuthenticationPrincipal WebUser user) throws IOException {
         var open = Duration.between(Instant.now(), user.getTokenExpiresAt()).plusSeconds(1);
         var emitter = new SseEmitter(Math.clamp(open.toMillis(), 1000, MAX_OPEN.toMillis()));
         var page = new Page(emitter, user.getToken(), topics);

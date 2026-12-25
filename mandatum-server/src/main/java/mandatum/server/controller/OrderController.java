@@ -4,6 +4,9 @@ import java.security.Principal;
 import java.util.List;
 import java.util.Locale;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
@@ -16,10 +19,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.tags.Tag;
 
 import mandatum.Exchange;
 import mandatum.ExchangeHistory;
@@ -38,17 +37,13 @@ import lombok.RequiredArgsConstructor;
 public class OrderController {
     public record SubmitResponse(
         long orderId,
-        @Schema(description = "How much of it traded already")
-        long filled,
-        @Schema(description = "The user's older orders that were canceled because this one would have traded with them")
-        List<Long> selfTrades
+        @Schema(description = "How much of it traded already") long filled,
+        @Schema(description = "The user's older orders that were canceled because this one would have traded with them") List<Long> selfTrades
     ) {}
     public record CancelAllResponse(List<Long> orderIds) {}
     public record ReplaceRequest(
-        @Schema(description = "What the order is left with, whatever it has traded. Missing for no change")
-        Long qty,
-        @Schema(description = "Missing for no change")
-        Long price
+        @Schema(description = "What the order is left with, whatever it has traded. Missing for no change") Long qty,
+        @Schema(description = "Missing for no change") Long price
     ) {}
 
     private final Exchange exchange;

@@ -54,7 +54,7 @@ public class TradingController {
 
     // What the order form is filled with when the order was not accepted. trigger: above, below or empty
     public record OrderInput(String side, Long qty, BigDecimal price, boolean canTake, boolean canMake, Long minFill, Instant expiresAt,
-                             String trigger, BigDecimal triggerPrice) implements Serializable {
+        String trigger, BigDecimal triggerPrice) implements Serializable {
         static final OrderInput EMPTY = new OrderInput("BUY", null, null, true, true, null, null, "", null);
 
         NewOrder order(String symbol, int decimals) {
@@ -84,7 +84,7 @@ public class TradingController {
 
     @PostMapping("/orders")
     String submit(@AuthenticationPrincipal WebUser user,
-                  @RequestParam String symbol, OrderInput input, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+        @RequestParam String symbol, OrderInput input, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             var book = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol));
             var order = input.order(symbol, book.decimals());
@@ -130,7 +130,7 @@ public class TradingController {
 
     @PostMapping("/orders/{orderId}/cancel")
     String cancel(@AuthenticationPrincipal WebUser user, @PathVariable long orderId,
-                  @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+        @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             client.cancel(MandatumClient.Trader.own(user.getToken()), orderId);
             redirect.addFlashAttribute("notice", new OrderNotice(Tone.INFO, "", orderId, " canceled"));
@@ -143,7 +143,7 @@ public class TradingController {
     // symbol: only the orders in it
     @PostMapping("/orders/cancel")
     String cancelAll(@AuthenticationPrincipal WebUser user, @RequestParam(required = false) String symbol,
-                     @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+        @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             int canceled = client.cancelAll(MandatumClient.Trader.own(user.getToken()), symbol);
             redirect.addFlashAttribute("message", canceled(canceled));
@@ -160,7 +160,7 @@ public class TradingController {
     // qty, price: missing for what does not change
     @PostMapping("/orders/{orderId}/change")
     String change(@AuthenticationPrincipal WebUser user, @PathVariable long orderId, @RequestParam String symbol,
-                  @RequestParam(required = false) Long qty, @RequestParam(required = false) BigDecimal price, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
+        @RequestParam(required = false) Long qty, @RequestParam(required = false) BigDecimal price, @RequestParam(defaultValue = "/trading") String back, RedirectAttributes redirect) {
         try {
             if (qty == null && price == null) throw new MandatumClient.RequestFailedException("Write the new quantity, the new price or both");
             var unit = market.book(symbol).orElseThrow(() -> new MandatumClient.RequestFailedException("Unknown symbol: " + symbol)).unit();

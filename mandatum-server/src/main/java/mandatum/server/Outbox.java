@@ -54,6 +54,7 @@ public final class Outbox<T> {
         try {
             while (true) sender.send(pending.take());
         } catch (InterruptedException e) {
+            // Closed
         } catch (IOException | RuntimeException e) {
             onFailure.run();
         }

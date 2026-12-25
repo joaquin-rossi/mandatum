@@ -10,9 +10,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
+import mandatum.EventSubscription;
 import mandatum.PriceQty;
 import mandatum.Side;
-import mandatum.EventSubscription;
 import mandatum.SymbolEvent;
 
 class EventSymbolView implements EventDispatcher.BookListener {

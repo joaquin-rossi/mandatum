@@ -2,7 +2,11 @@ package mandatum.server.controller;
 
 import java.security.Principal;
 import java.util.List;
+import java.util.Locale;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
@@ -16,10 +20,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.media.Schema;
-import io.swagger.v3.oas.annotations.tags.Tag;
 
 import mandatum.ExchangeAdmin;
 import mandatum.ExchangeHistory;
@@ -41,10 +41,8 @@ public class UserController {
     public record CreateRequest(String name, String password, List<Users.Role> roles) {}
     // What is null does not change
     public record ChangeRequest(
-        @Schema(description = "Ends the sessions of the user. The API tokens stay")
-        String password,
-        @Schema(description = "A disabled user cannot sign in. Disabling one revokes every token and cancels every open order")
-        Boolean disabled
+        @Schema(description = "Ends the sessions of the user. The API tokens stay") String password,
+        @Schema(description = "A disabled user cannot sign in. Disabling one revokes every token and cancels every open order") Boolean disabled
     ) {}
 
     private final Users users;
@@ -63,7 +61,7 @@ public class UserController {
     @ResponseStatus(HttpStatus.CREATED)
     public void create(@RequestBody CreateRequest request, Principal principal) {
         if (!users.add(request.name(), request.password(), request.roles())) throw problem(HttpStatus.CONFLICT, "User already exists: " + request.name());
-        actions.add(principal.getName(), Type.USER_CREATED, request.name(), String.join(", ", request.roles().stream().map(r -> r.name().toLowerCase()).toList()));
+        actions.add(principal.getName(), Type.USER_CREATED, request.name(), String.join(", ", request.roles().stream().map(r -> r.name().toLowerCase(Locale.ROOT)).toList()));
     }
 
     @GetMapping("/{name}")
@@ -109,8 +107,8 @@ public class UserController {
     @GetMapping("/{name}/activity")
     @Operation(summary = "As in /activity")
     public List<HistoryController.ChangeResponse> activity(@PathVariable String name, @RequestParam(defaultValue = "50") int limit, @RequestParam(required = false) Long before,
-                                                           @RequestParam(required = false) Long after, @RequestParam(required = false) String symbol,
-                                                           @RequestParam(required = false) List<String> types) {
+        @RequestParam(required = false) Long after, @RequestParam(required = false) String symbol,
+        @RequestParam(required = false) List<String> types) {
         return histories.activity(limit, before, after, symbol, types, as(name));
     }
 

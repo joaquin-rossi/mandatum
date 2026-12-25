@@ -1,12 +1,12 @@
 package mandatum;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
 import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class OrderTest {
     @ParameterizedTest

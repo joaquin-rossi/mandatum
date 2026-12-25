@@ -20,8 +20,8 @@ import mandatum.web.client.TradeInfo;
 // a box as wide as the number of intervals and 100 high. change: from the first trade of the range to the last.
 // candles: null when it is a line. gutter: characters of the longest price.
 public record PriceChart(ChartRange range, boolean empty, String change, String changePercent, int direction,
-                         Long high, Long low, long volume, BigDecimal turnover, String line, String area, Candles candles, String volumes,
-                         List<Point> points, List<PriceTick> prices, List<TimeTick> times, Long last, double lastTop, int gutter) {
+    Long high, Long low, long volume, BigDecimal turnover, String line, String area, Candles candles, String volumes,
+    List<Point> points, List<PriceTick> prices, List<TimeTick> times, Long last, double lastTop, int gutter) {
     // up and down: those that closed at or above their open, and the others; idle: where nothing traded
     public record Candles(String up, String down, String idle) {}
     // An interval, from the first with trades; without trades, the price is the one before. In percentages;
@@ -146,7 +146,7 @@ public record PriceChart(ChartRange range, boolean empty, String change, String 
 
     private static List<TimeTick> times(ChartRange range, Instant from) {
         var ticks = new ArrayList<TimeTick>();
-        for (var t = range.firstTick(from); ; t = t.plus(range.getTick())) {
+        for (var t = range.firstTick(from);; t = t.plus(range.getTick())) {
             double left = ((double) Duration.between(from, t).toSeconds() / range.getInterval().toSeconds() + 0.5) * 100 / range.count();
             // Those at the ends would be cut
             if (left > 96) return ticks;

@@ -1,5 +1,8 @@
 package mandatum.server.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -7,10 +10,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.Parameter;
-import io.swagger.v3.oas.annotations.tags.Tag;
 
 import mandatum.Exchange;
 import mandatum.TraderUpdate;
@@ -36,7 +35,7 @@ public class TraderController {
         object with a type: Submit, Cancel, CancelAll, Reduce or Replace, with the fields of the REST operations and an
         optional requestId, which comes back in the result.""")
     public SseEmitter traderEvents(@RequestParam(required = false) Long after, @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId,
-                                   @Parameter(hidden = true) Authentication authentication) {
+        @Parameter(hidden = true) Authentication authentication) {
         var last = lastEventId != null ? lastEventId : after;
         // To fail before the response starts
         if (last != null) exchange.history().eventsAfter(authentication.getName(), last, 1);

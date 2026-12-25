@@ -1,11 +1,5 @@
 package mandatum;
 
-import static mandatum.Side.BUY;
-import static mandatum.Side.SELL;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,6 +18,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import mandatum.OrderDetails.Status;
+
+import static mandatum.Side.BUY;
+import static mandatum.Side.SELL;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 // The same behavior whether it is kept in memory or looked up in the database
 abstract class ExchangeHistoryTest {

@@ -17,10 +17,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-import org.springframework.stereotype.Component;
-
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import org.springframework.stereotype.Component;
 
 import mandatum.server.MandatumProperties;
 
@@ -77,7 +76,7 @@ public class Tokens {
     private void add(Token token) {
         tokens.put(token.id(), token);
         var ttl = Duration.between(Instant.now(), token.expiresAt());
-        expirer.schedule(() -> revoke(token.id()), ttl.toMillis(), TimeUnit.MILLISECONDS);
+        var unused = expirer.schedule(() -> revoke(token.id()), ttl.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     public Optional<Token> find(String value) {

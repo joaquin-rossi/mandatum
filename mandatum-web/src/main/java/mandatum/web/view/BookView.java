@@ -7,19 +7,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import java.util.Map;
-import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
 
 import mandatum.web.client.MarketData;
 import mandatum.web.client.OpenOrder;
-import mandatum.web.client.OpenOrder;
 
 // group: how far apart the levels shown are; groups: the ones to choose from;
 // ownBids, ownAsks: how much of each level is of the trader, by its price
 public record BookView(List<Row> bids, List<Row> asks, String spread, String spreadPercent, String mid, DepthChart chart,
-                       long group, List<Long> groups, Map<Long, Long> ownBids, Map<Long, Long> ownAsks) {
+    long group, List<Long> groups, Map<Long, Long> ownBids, Map<Long, Long> ownAsks) {
     private static final int MAX_ROWS = 15;
 
     public record Row(long price, long qty, long total) {}
@@ -109,7 +106,7 @@ public record BookView(List<Row> bids, List<Row> asks, String spread, String spr
 
     // Cumulative depth as SVG paths in a 1000 x 200 box; prices grow to the right
     public record DepthChart(boolean empty, String bidArea, String bidLine, String askArea, String askLine,
-                             double spreadX, double spreadWidth, List<Step> steps, List<Tick> ticks, List<QtyTick> qtyTicks) {
+        double spreadX, double spreadWidth, List<Step> steps, List<Tick> ticks, List<QtyTick> qtyTicks) {
         // A level's part of the chart, from its price to the next level's. All in percentages of the chart;
         // right: whether the price is on its right half
         public record Step(String side, long price, long qty, long total, double left, double width, double height, boolean right) {}
