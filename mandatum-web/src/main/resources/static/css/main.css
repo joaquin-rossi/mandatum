@@ -455,6 +455,7 @@ p.empty { margin: 0; }
     .last:has(.paused) .muted { display: none; }
     .panel { padding: 12px; }
     .page-title { flex-wrap: wrap; gap: 8px 12px; }
+    .title-actions { flex-wrap: wrap; }
     /* Smaller, and iOS zooms in when typing */
     input, select, textarea { font-size: 16px; }
     td button { height: 36px; }
